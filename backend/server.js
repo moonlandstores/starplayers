@@ -113,7 +113,7 @@ function createApp({store, mail, origin='http://localhost:5173', secure=false, a
   app.post('/api/logout',wrap(async(req,res)=>{const token=cookie(req);if(/^[A-Za-z0-9_-]{43}$/.test(token))await store.delete(sessionPath(token));res.clearCookie(cookieName,cookieOptions).json({ok:true});}));
   const isLocalOrigin=localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   const {isAdmin,isSuperAdmin}=adminRoutes({app,store,wrap,auth,adminAuth,rate,adminEmails,verifyOwnerPassword:owner.verify,localReset:isLocalOrigin,verifyPassword:checkPassword,passwordHash});
-  require('./access-pass').accessRoutes({app,store,wrap,auth,rate,local:localReset});
+  require('./access-pass').accessRoutes({app,store,wrap,auth,rate,local:true});
   require('./game-wallet').gameWalletRoutes({app,store,wrap,auth,rate,enabled:isLocalOrigin});
   require('./banner-settings').bannerRoutes({app,store,wrap,adminAuth,rate,isAdmin});
   require('./game-fees').feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled:true});
