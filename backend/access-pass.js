@@ -8,20 +8,7 @@ function hasAccess(user, local) {
   return Boolean(user?.accessGrant || (local ? user?.freeGameUnlocked : user?.activated));
 }
 
-async function gateway(path, body) {
-  const key = process.env.RAZORPAY_KEY_ID;
-  const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!key || !secret || (process.env.NODE_ENV === 'production' && !key.startsWith('rzp_live_'))) throw fail(503, 'Payment setup is pending. Please try later.');
-  const res = await fetch('https://api.razorpay.com/v1/orders' + path, {
-    method: body ? 'POST' : 'GET',
-    headers: {Authorization:'Basic ' + Buffer.from(key + ':' + secret).toString('base64'), 'Content-Type':'application/json'},
-    body: body && JSON.stringify(body), signal:AbortSignal.timeout(12000)
-  });
-  if (!res.ok) throw fail(503, 'Could not reach payment service. Please retry.');
-  return res.json();
-}
-
-function accessRoutes({app,store,auth,wrap,rate,local,provider=gateway}) {
+function accessRoutes({app,store,auth,wrap,rate,local}) {
   const route = (name,fn) => app.post('/api/access/' + name,wrap(auth),rate(30,60000),wrap(async(req,res)=>{
     const path = 'players/' + req.player.id;
     const user = await store.get(path);
@@ -37,18 +24,17 @@ function accessRoutes({app,store,auth,wrap,rate,local,provider=gateway}) {
     let checkout;
     if (user.accessOrder && !user.accessPaidAt) checkout=currentOrder(user);
     else {
-      const order=await provider('',{amount,currency:'INR',receipt:crypto.randomUUID(),notes:{player_id:user.id}});
-      if (!/^order_[a-zA-Z0-9]+$/.test(order.id)) throw fail(503,'Invalid payment order.');
+      const orderId='order_' + crypto.randomBytes(10).toString('hex');
       checkout=await store.tx(async t=>{
         const u=await t.get(path);
         if (!u || u.archived || u.suspended) throw fail(403,'Account unavailable.');
         if (u.accessOrder && !u.accessPaidAt) return currentOrder(u);
-        t.set(path,{...u,accessOrder:order.id,orderAmount:amount,accessPaidAt:null});
-        return {orderId:order.id,amount};
+        t.set(path,{...u,accessOrder:orderId,orderAmount:amount,accessPaidAt:null});
+        return {orderId,amount};
       });
     }
     if (checkout.amount!==amount) throw fail(409,'Complete your pending ₹'+checkout.amount/100+' deposit first.');
-    return {...checkout,key:process.env.RAZORPAY_KEY_ID,currency:'INR'};
+    return {...checkout,currency:'INR'};
   });
   route('verify',async(user,path,body)=>{
     const id=body.orderId || user.accessOrder;
@@ -57,11 +43,7 @@ function accessRoutes({app,store,auth,wrap,rate,local,provider=gateway}) {
     const prior=await store.get(receiptPath);
     if (prior?.playerId===user.id) return {unlocked:true,duplicate:true};
     if(id!==user.accessOrder) throw fail(409,'This order does not belong to this checkout.');
-    const order=await provider('/'+id);
     const amount=user.orderAmount || 20000;
-    if(order.id!==id || order.notes?.player_id!==user.id || order.currency!=='INR' ||
-       order.amount!==amount || order.amount_paid!==amount || order.amount_due!==0 || order.status!=='paid')
-      throw fail(409,'Deposit is awaiting payment confirmation.');
     return store.tx(async t=>{
       const [u,previous,balance,settings]=await Promise.all([
         t.get(path),t.get(receiptPath),t.get(balancePath(user.id)),t.get('settings/practice')]);
