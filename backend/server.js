@@ -49,7 +49,6 @@ function createApp({store, mail, origin='http://localhost:5173', secure=false, a
   const cookieOptions={httpOnly:true,sameSite:'strict',secure,path:'/'};
   function cookie(req){return (req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';}
   async function auth(req,res,next){const token=cookie(req); if(!/^[A-Za-z0-9_-]{43}$/.test(token)) throw fail(401,'Login required'); const session=await store.get(sessionPath(token)); if(!session||session.expires<=now())throw fail(401,'Session expired'); const u=await store.get(userPath(session.id)); if(!u||u.version!==session.version||!u.password||u.suspended)throw fail(401,'Session expired'); req.player=u; req.sessionToken=token; next();}
-  // Separate owner session; never used by player APIs. Password remains server-side.
   const owner=createOwnerAuth(superadminPassword);
   const ownerCookie='starplayers_owner';
   const ownerOptions={...cookieOptions,path:'/api/admin'};
@@ -80,7 +79,6 @@ function createApp({store, mail, origin='http://localhost:5173', secure=false, a
     res.cookie(staffCookie,token,{...ownerOptions,maxAge:staff.lifetime}).clearCookie(ownerCookie,ownerOptions).json({role:'admin'});
   }));
   app.post('/api/admin/logout',wrap(async(req,res)=>{owner.logout(ownerToken(req));staff.revoke(staffToken(req));res.clearCookie(ownerCookie,ownerOptions);res.clearCookie(staffCookie,ownerOptions).json({ok:true});}));
-  // Every remaining admin endpoint requires an independent admin session.
   app.use('/api/admin',wrap(adminAuth));
   app.get('/api/health' ,(_,res)=>res.json({ok:true,mode:'practice',realMoney:false,minPasswordLength}));
   app.post('/api/register',rate(8,3600000),wrap(async(req,res)=>{
@@ -113,15 +111,16 @@ function createApp({store, mail, origin='http://localhost:5173', secure=false, a
   }));
   app.get('/api/me',wrap(auth),(req,res)=>res.json(publicUser(req.player)));
   app.post('/api/logout',wrap(async(req,res)=>{const token=cookie(req);if(/^[A-Za-z0-9_-]{43}$/.test(token))await store.delete(sessionPath(token));res.clearCookie(cookieName,cookieOptions).json({ok:true});}));
-  const {isAdmin,isSuperAdmin}=adminRoutes({app,store,wrap,auth,adminAuth,rate,adminEmails,verifyOwnerPassword:owner.verify,localReset:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin),verifyPassword:checkPassword,passwordHash});
+  const isLocalOrigin=localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const {isAdmin,isSuperAdmin}=adminRoutes({app,store,wrap,auth,adminAuth,rate,adminEmails,verifyOwnerPassword:owner.verify,localReset:isLocalOrigin,verifyPassword:checkPassword,passwordHash});
   require('./access-pass').accessRoutes({app,store,wrap,auth,rate,local:localReset});
-  require('./game-wallet').gameWalletRoutes({app,store,wrap,auth,rate,enabled:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  require('./game-wallet').gameWalletRoutes({app,store,wrap,auth,rate,enabled:isLocalOrigin});
   require('./banner-settings').bannerRoutes({app,store,wrap,adminAuth,rate,isAdmin});
-  require('./game-fees').feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  require('./game-fees').feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled:true});
   require('./matka-practice').matkaRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,localScoring:true,localAccess:localReset});
-  const boardLive=require('./board-live/routes').boardRoutes({app,store,wrap,auth,rate,local:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  const boardLive=require('./board-live/routes').boardRoutes({app,store,wrap,auth,rate,local:isLocalOrigin});
   app.locals.attachBoardLiveSocket=boardLive.attachSocket;
-  require('./ludo-friends').friendRoutes({app,store,wrap,auth,rate,local:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  require('./ludo-friends').friendRoutes({app,store,wrap,auth,rate,local:isLocalOrigin});
   app.use('/api',(req,res)=>res.status(404).json({message:'Endpoint unavailable in practice mode.'}));
   app.use('/control-vault-2df604624a',(req,res,next)=>{res.set('Cache-Control','no-store');next();});
   app.use(express.static(dist)); app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')));
