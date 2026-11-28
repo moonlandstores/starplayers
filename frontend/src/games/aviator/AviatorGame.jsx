@@ -1,4 +1,5 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
+import {io} from 'socket.io-client';
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import planeUrl from './assets/images/plane-red.png';
@@ -7,13 +8,6 @@ import burstUrl from './assets/images/crash-burst.png';
 import './AviatorGame.css';
 
 const DEMO_MULTIPLIERS = [5.96, 1.13, 13.40, 1.33, 16.82, 1.28, 2.47];
-const DEMO_BOTS = [
-  { name: 'Demo Bot 01', stake: 20, multi: 1.38 },
-  { name: 'Demo Bot 02', stake: 10, multi: 2.45 },
-  { name: 'Demo Bot 03', stake: 100, multi: null },
-  { name: 'Demo Bot 04', stake: 25, multi: 1.12 },
-];
-
 function multColor(v) {
   return v >= 10 ? 'purple' : v >= 2 ? 'pink' : 'blue';
 }
@@ -240,18 +234,7 @@ function DemoBetList({ state }) {
   const [tab, setTab] = useState('all');
   const rows =
     tab === 'all'
-      ? [
-          ...state.records.slice(0, 4).map((r) => ({ ...r, name: 'You', isYou: true })),
-          ...DEMO_BOTS.map((r, i) => ({
-            id: `sample-${i}`,
-            name: r.name,
-            amount: r.stake,
-            paid: r.multi ? r.stake * r.multi : 0,
-            multiplier: r.multi,
-            result: r.multi ? 'cashout' : 'lost',
-            simulated: true,
-          })),
-        ].slice(0, 8)
+      ? state.records.slice(0, 8)
       : tab === 'my'
         ? state.records
         : [...state.records].filter((r) => r.result === 'cashout').sort((a, b) => b.paid - a.paid).slice(0, 8);
@@ -259,11 +242,11 @@ function DemoBetList({ state }) {
   return (
     <section className="av-list-panel">
       <div className="av-list-header">
-        <h3>BET HISTORY</h3>
+        <h3>YOUR PRACTICE BET HISTORY</h3>
         <span className="av-list-count">{state.records.length} personal records</span>
       </div>
       <div className="av-list-tabs">
-        {[['all', 'All Bets'], ['my', 'My Bets'], ['top', 'Top']].map(([id, label]) => (
+        {[['all', 'Recent'], ['my', 'My Bets'], ['top', 'Top Wins']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={tab === id ? 'selected' : ''}>
             {label}
           </button>
@@ -284,9 +267,8 @@ function DemoBetList({ state }) {
               rows.map((r, i) => (
                 <tr key={r.id || i}>
                   <td>
-                    <span className={`av-avatar-dot ${r.simulated ? 'av-bot' : ''}`}>{r.simulated ? '🤖' : '●'}</span>
-                    {r.name || 'You'}
-                    {r.simulated && <small className="av-simulated">bot</small>}
+                    <span className="av-avatar-dot">●</span>
+                    You
                   </td>
                   <td>₹{formatCredits(r.amount)}</td>
                   <td className={r.multiplier && r.paid > 0 ? 'av-win-x' : ''}>
@@ -303,7 +285,7 @@ function DemoBetList({ state }) {
           </tbody>
         </table>
       </div>
-      <p className="av-table-note">“All Bets” includes simulated bots for lobby activity display.</p>
+      <p className="av-table-note">Only your own practice bets are shown here.</p>
     </section>
   );
 }
@@ -311,6 +293,8 @@ function DemoBetList({ state }) {
 export default function AviatorGame({ onExit, walletCoins, onWalletChange, initialDemoCredits = 1000 }) {
   const startingCoins = typeof walletCoins === 'number' ? walletCoins : initialDemoCredits;
   const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => makeInitialState(credits));
+  const [sharedConnected,setSharedConnected]=useState(false);
+  const [sharedPlayers,setSharedPlayers]=useState(0);
   const { enabled, setEnabled, musicEnabled, setMusicEnabled, play, stop } = useAviatorSound();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -344,9 +328,19 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   }, [state.credits, onWalletChange]);
 
   useEffect(() => {
+    const socket=io({withCredentials:true,reconnection:true});
+    socket.on('connect',()=>socket.emit('aviator:watch'));
+    socket.on('aviator:state',round=>{setSharedConnected(true);setSharedPlayers(round.playersOnline||0);dispatch({type:'SYNC_SERVER',round});});
+    socket.on('disconnect',()=>setSharedConnected(false));
+    socket.on('connect_error',()=>setSharedConnected(false));
+    return()=>{socket.removeAllListeners();socket.disconnect();};
+  },[]);
+
+  useEffect(() => {
+    if(sharedConnected)return undefined;
     const t = window.setInterval(() => dispatch({ type: 'TICK', now: Date.now() }), 45);
     return () => window.clearInterval(t);
-  }, []);
+  }, [sharedConnected]);
 
   useEffect(() => {
     if (lastPhase.current === state.phase) return;
@@ -403,7 +397,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     else window.location.assign('/');
   }
 
-  const recent = state.history.length ? state.history.map((i) => i.mult) : DEMO_MULTIPLIERS;
+  const recent = state.history.length ? state.history.map((i) => i.mult) : sharedConnected ? [] : DEMO_MULTIPLIERS;
 
   return (
     <div className="av-root">
@@ -452,7 +446,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
           </div>
           <aside className="av-side">
             <div className="av-aside-card">
-              <div className="av-aside-heading"><span className="av-pulse" /> LIVE FLIGHT <small>LIVE</small></div>
+              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected?`${sharedPlayers} ONLINE`:'CONNECTING'}</small></div>
               <div className="av-large-mult">{state.multiplier.toFixed(2)}<small>x</small></div>
               <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
@@ -463,7 +457,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
                   <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>{m.toFixed(2)}x</span>
                 ))}
               </div>
-              <p>{state.history.length ? 'Recent round outcomes' : 'Example multipliers until the first round'}</p>
+              <p>{state.history.length ? 'Recent shared round outcomes' : sharedConnected ? 'Waiting for the first shared result' : 'Example practice multipliers'}</p>
             </div>
             <div className="av-aside-card">
               <div className="av-aside-heading">✦ SESSION STATS</div>

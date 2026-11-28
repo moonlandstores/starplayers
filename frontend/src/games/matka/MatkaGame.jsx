@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
+import {io} from 'socket.io-client';
 import {Link,useParams} from 'react-router-dom';
 import {api,refreshGameWallet,flushGameWallet} from '../../practice';
 import bg from './bg.png';
@@ -36,9 +37,12 @@ export default function MatkaGame(){
     const tick=()=>api('/matka/status')
       .then(d=>{if(live){setData(d);if(d.simulation)refreshGameWallet().catch(()=>{});}})
       .catch(e=>{if(live)setMessage(e.message);});
+    const socket=io({withCredentials:true,reconnection:true});
+    socket.on('connect',()=>socket.emit('matka:watch'));
+    socket.on('matka:updated',tick);
     tick();
-    const timer=setInterval(tick,4000);
-    return()=>{live=false;clearInterval(timer);};
+    const timer=setInterval(tick,15000);
+    return()=>{live=false;clearInterval(timer);socket.removeAllListeners();socket.disconnect();};
   },[]);
 
   const round=data?.markets.find(m=>m.market===market)?.round;

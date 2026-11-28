@@ -70,9 +70,19 @@ Open `http://localhost:5173` for players and `http://localhost:5173/control-vaul
 ## Render + Firebase
 1. Create Firebase project, enable Firestore, publish `firestore.rules` (denies direct client access), and deploy `firestore.indexes.json` using Firebase CLI (`firebase deploy --only firestore:rules,firestore:indexes`) or create the listed composite indexes in console. Server SDK uses private service-account credentials.
 2. Create Resend account and verify sending domain. Configure its API key and verified sender. Gmail is a recipient; sender does not have to be Gmail.
-3. Push this project to a private Git repository. Create Render Blueprint from `render.yaml`. Build command: `npm ci --prefix frontend && npm run build --prefix frontend && npm install --prefix backend --omit=dev`; start: `npm start --prefix backend`; health: `/api/health`.
+3. Push this project to a private Git repository. Create Render Blueprint from `render.yaml`. Build command: `npm ci --prefix frontend --include=dev && npm run build --prefix frontend && npm install --prefix backend --omit=dev`; start: `npm start --prefix backend`; health: `/api/health`.
 4. Set Render environment variables `FIREBASE_SERVICE_ACCOUNT_JSON` (entire JSON), `RESEND_API_KEY`, `MAIL_FROM`, `APP_ORIGIN` (exact HTTPS site URL, no trailing slash), `SUPERADMIN_PASSWORD` (12 digits; private). Never set `LOCAL_PRACTICE=true` in production. Do not place credentials in frontend or repository. Visit `/admin` to sign in with the configured password. Add MFA and review authentication before making the portal public.
 5. Test actual Firestore transactions, indexes, email delivery, browser/mobile UI and deployment before external access. Generate and commit backend lockfile after successful install and use `npm ci` thereafter.
+
+## Socket.IO live games
+The Socket.IO server shares the same Render web service and HTTPS origin as the REST API. It authenticates the existing HttpOnly player session cookie. Local Vite development proxies `/socket.io` to the backend.
+
+- Ludo and Saanp-Seedhi send room commands over Socket.IO. The server checks room membership, turn, game rules and revision, then streams the authoritative room state to each connected player.
+- Aviator broadcasts one server-generated practice round timeline to connected players. Each player's practice bet panels and balance remain local and are not a shared bet table or a server-settled wallet. The bet history shows only that player's entries.
+- Matka sends Socket.IO notifications when a practice round or prediction changes. The client then reloads its authorized status from the API.
+- Room and current Aviator round state are held in the running Node process. A Render restart or spin-down clears waiting rooms and starts a new Aviator round. This setup uses one web-service instance. Multi-instance scaling requires shared room storage and a Socket.IO Redis adapter.
+
+This is realtime free-practice gameplay. It does not provide cash wagering, payouts, or a financially authoritative wallet.
 
 ## Admin dashboard
 Super Admin: separate password from `SUPERADMIN_PASSWORD`, can assign delegated admin roles, set payment simulation appearance, grant virtual credits, configure games/referrals, review requests, and manage users. Delegated Admin: can review pending test requests (not their own), suspend/restore ordinary accounts, view logs and manage Matka sample rounds. Role changes invalidate existing sessions. Latest 200 accounts, 200 requests, 200 credit events and 100 audit records; search/metrics cover loaded accounts, not the whole database. The server tracks grants, not actual live game balances. The original four games and their internal screens are retained; only lobby, account/referral and admin layouts were redesigned. Hero/game/invite artwork is cropped from the requested reference mockup; no standalone vector assets were available. Lobby has two columns on narrow displays and four on wide ones. No actual device test was possible in the build environment.
@@ -111,4 +121,3 @@ For free Matka predictions, select 10, 20, 50, 100 coins or enter a custom whole
 
 ### Local bulk bonus
 Super Admin > Bulk bonus (`/admin/bulk-bonus`) grants non-redeemable shared free game coins to verified active non-staff players. Enter amount, reason, and SEND BONUS confirmation. The transaction checks recipient count, records campaign and individual entries, and rejects duplicate request ID reuse with changed inputs. Not connected to test deposits, withdrawals or hosted mode. Preserve backend local database and .env when upgrading.
-# starplayers

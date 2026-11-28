@@ -94,6 +94,33 @@ function settleOne(state, betId, amount, multiplier, mode = 'manual') {
 export function aviatorReducer(state, action) {
   const now = action.now ?? Date.now();
   switch (action.type) {
+    case 'SYNC_SERVER': {
+      const round=action.round;
+      if(!round||!['waiting','flying','crashed'].includes(round.phase)||!Number.isInteger(round.roundId))return state;
+      let bets=state.bets,credits=state.credits,history=state.history,totalFlights=state.totalFlights,records=state.records,lastWin=state.lastWin,totalWins=state.totalWins;
+      if(Array.isArray(round.history))history=round.history.slice(0,25);
+      if(state.phase==='waiting'&&round.phase==='flying')bets=bets.map(b=>b.status==='queued'&&b.forRound===round.roundId?{...b,status:'active'}:b);
+      if(round.phase==='flying'){
+        let settled={...state,bets,credits,records,lastWin,totalWins};
+        for(const bet of bets){if(bet.status==='active'&&bet.autoMode&&round.multiplier>=bet.autoTarget)settled=settleOne(settled,bet.id,bet.amount,bet.autoTarget,'auto');}
+        bets=settled.bets;credits=settled.credits;records=settled.records;lastWin=settled.lastWin;totalWins=settled.totalWins;
+      }
+      if(state.phase==='flying'&&round.phase==='crashed'){
+        let settled={...state};
+        for(const bet of bets){if(bet.status==='active'&&bet.autoMode&&bet.autoTarget<round.multiplier)settled=settleOne(settled,bet.id,bet.amount,bet.autoTarget,'auto');}
+        bets=settled.bets;credits=settled.credits;records=settled.records;lastWin=settled.lastWin;totalWins=settled.totalWins;
+        bets=bets.map(b=>b.status==='active'?{...b,status:'lost',paid:0,exitMult:null}:b);
+        totalFlights+=1;
+      }
+      if(state.phase==='crashed'&&round.phase==='waiting'&&round.roundId>state.roundId){
+        bets=bets.map(b=>{
+          if(b.status==='queued')return b;
+          if(b.autoRepeat&&(b.status==='cashed'||b.status==='lost')&&credits>=b.amount){credits=round2(credits-b.amount);return {...b,forRound:round.roundId,status:'queued',paid:0,exitMult:null};}
+          return {...b,status:'idle',forRound:null,paid:0,exitMult:null};
+        });
+      }
+      return {...state,phase:round.phase,roundId:round.roundId,multiplier:round.multiplier,phaseStarted:round.phaseStarted,phaseEnds:round.phaseEnds,clock:round.serverTime||now,crashPoint:round.phase==='crashed'?round.multiplier:null,bets,credits,history,totalFlights,records,lastWin,totalWins};
+    }
     case 'SET_CREDITS': {
       const nextCredits = round2(Number(action.credits));
       if (!Number.isFinite(nextCredits) || nextCredits < 0 || state.credits === nextCredits) return state;
@@ -231,8 +258,8 @@ export function aviatorReducer(state, action) {
     case 'CASH_OUT': {
       const b = state.bets.find((bet) => bet.id === action.id);
       if (!b || state.phase !== 'flying' || b.status !== 'active') return state;
-      const current = curve((now - state.phaseStarted) / 1000);
-      if (current >= state.crashPoint) return state;
+      const current = state.crashPoint == null ? state.multiplier : curve((now - state.phaseStarted) / 1000);
+      if (state.crashPoint != null && current >= state.crashPoint) return state;
       return settleOne(state, b.id, b.amount, current);
     }
     case 'RESET':

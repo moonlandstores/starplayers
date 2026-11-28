@@ -2,7 +2,7 @@ services:
   - type: web
     name: starplayers-practice
     runtime: node
-    buildCommand: npm ci --prefix frontend && npm run build --prefix frontend && npm install --prefix backend --omit=dev
+    buildCommand: npm ci --prefix frontend --include=dev && npm run build --prefix frontend && npm install --prefix backend --omit=dev
     startCommand: npm start --prefix backend
     healthCheckPath: /api/health
     envVars:

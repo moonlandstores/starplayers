@@ -1,16 +1,103 @@
 const {hasAccess}=require('../access-pass');
 'use strict';
+const crypto=require('node:crypto');
 const {settings}=require('../practice-admin');
 const {makeService}=require('./service');
 const {addFriend,friendIds}=require('./friends');
 const fail=(status,message)=>Object.assign(Error(message),{status});
+function startAviatorRounds(io){
+ const wait=5900,hold=2900;
+ let point=null;
+ let state={roundId:1,phase:'waiting',multiplier:1,phaseStarted:Date.now(),phaseEnds:Date.now()+wait,history:[]};
+ const snapshot=()=>({...state,playersOnline:io.sockets.adapter.rooms.get('game:aviator')?.size||0});
+ const timer=setInterval(()=>{
+  const now=Date.now();
+  if(state.phase==='waiting'&&now>=state.phaseEnds){
+   const random=crypto.randomInt(0,1000000)/1000000;
+   point=Math.max(1,Math.min(90,Math.floor(97/(1-random))/100));
+   state={...state,phase:'flying',multiplier:1,phaseStarted:now,phaseEnds:0};
+  }else if(state.phase==='flying'){
+   const elapsed=(now-state.phaseStarted)/1000;
+   const multiplier=Math.min(90,Math.round(Math.exp(Math.max(0,elapsed)*0.23)*100)/100);
+   if(multiplier>=point||elapsed>22){
+    state={...state,phase:'crashed',multiplier:point,phaseStarted:now,phaseEnds:now+hold,history:[{id:state.roundId,mult:point},...state.history].slice(0,25)};
+    point=null;
+   }else state={...state,multiplier};
+  }else if(state.phase==='crashed'&&now>=state.phaseEnds){
+   state={roundId:state.roundId+1,phase:'waiting',multiplier:1,phaseStarted:now,phaseEnds:now+wait,history:state.history};
+  }
+  io.to('game:aviator').emit('aviator:state',{...state,playersOnline:io.sockets.adapter.rooms.get('game:aviator')?.size||0,serverTime:now});
+ },150);
+ timer.unref?.();
+ return {snapshot};
+}
 function boardRoutes({app,store,wrap,auth,rate,local}){
  let service;const getService=()=>service??=(makeService());
+ const connectedSockets=new Set();
  const aut=wrap(auth);
- async function access(req,game){if(!['ludo','snake'].includes(game))throw fail(400,'Invalid game');const [u,c]=await Promise.all([store.get('players/'+req.player.id),settings(store)]);if(!u?.password||u.suspended||u.archived||!hasAccess(u,local)||!c.games?.[game])throw fail(403,'Game unavailable.');return u;}
+ async function access(req,game){if(!['ludo','snake','aviator','matka'].includes(game))throw fail(400,'Invalid game');const [u,c]=await Promise.all([store.get('players/'+req.player.id),settings(store)]);if(!u?.password||u.suspended||u.archived||!hasAccess(u,local)||!c.games?.[game])throw fail(403,'Game unavailable.');return u;}
  async function context(req,game){return [await access(req,game),await getService()];}
+ async function commandFor(player,b){const [u,s]=await context({player},b.game);s.ping(u,b.game);let room=s.active(u.id);if(b.action==='create')room=s.create(u,b);else if(b.action==='join')room=s.byCode(u,b.code,b.game);else if(b.action==='accept')room=s.accept(u,b.inviteId,b.game);else if(b.action==='addFriend')await addFriend(store,u.id,String(b.target||''));else if(b.action==='invite'){if(!(await friendIds(store,u.id)).includes(b.target))throw fail(403,'Add this player to your friends first.');s.invite(u,b.target,b.game);}else {if(room?.gameType!==b.game)throw fail(409,'Wrong game room');room=s.act(u,b);}return {room:room?s.snapshot(room,u.id):null,ok:true};}
  app.get('/api/board-live/lobby',aut,rate(240,60000),wrap(async(req,res)=>{const game=req.query.game,[u,s]=await context(req,game);const online=s.ping(u,game),room=s.active(u.id);const ids=await friendIds(store,u.id);const friends=(await Promise.all(ids.map(id=>store.get('players/'+id)))).filter(p=>p?.password&&!p.suspended&&!p.archived).map(p=>({id:p.id,name:p.name,status:s.available(p.id,game)?'Available':s.online(p.id)?'Busy':'Offline'}));res.json({online,room:room?s.snapshot(room,u.id):null,friends,invites:s.incoming(u.id,game)});}));
  app.get('/api/board-live/state',aut,rate(240,60000),wrap(async(req,res)=>{const [u,s]=await context(req,req.query.game);s.ping(u,req.query.game);const r=s.active(u.id);res.json({room:r?s.snapshot(r,u.id):null});}));
- app.post('/api/board-live/command',aut,rate(120,60000),wrap(async(req,res)=>{const b=req.body,[u,s]=await context(req,b.game);s.ping(u,b.game);let room=s.active(u.id);if(b.action==='create')room=s.create(u,b);else if(b.action==='join')room=s.byCode(u,b.code,b.game);else if(b.action==='accept')room=s.accept(u,b.inviteId,b.game);else if(b.action==='addFriend')await addFriend(store,u.id,String(b.target||''));else if(b.action==='invite'){if(!(await friendIds(store,u.id)).includes(b.target))throw fail(403,'Add this player to your friends first.');s.invite(u,b.target,b.game);}else {if(room?.gameType!==b.game)throw fail(409,'Wrong game room');room=s.act(u,b);}res.json({room:room?s.snapshot(room,u.id):null,ok:true});}));
+ app.post('/api/board-live/command',aut,rate(120,60000),wrap(async(req,res)=>res.json(await commandFor(req.player,req.body))));
+ function attachSocket(io){
+  const aviator=startAviatorRounds(io);
+  app.locals.broadcastMatka=()=>io.to('game:matka').emit('matka:updated',{at:Date.now()});
+  io.use(async(socket,next)=>{
+   try{
+    const raw=(socket.handshake.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('starplayers_session='))?.slice('starplayers_session='.length)||'';
+    if(!/^[A-Za-z0-9_-]{43}$/.test(raw))return next(new Error('Login required'));
+    const digest=crypto.createHash('sha256').update(raw).digest('hex');
+    const session=await store.get(`sessions/${digest}`);
+    if(!session||session.expires<=Date.now())return next(new Error('Session expired'));
+    const player=await store.get(`players/${session.id}`);
+    if(!player||player.version!==session.version||!player.password||player.suspended||player.archived)return next(new Error('Account unavailable'));
+    socket.data.player=player;
+    next();
+   }catch{return next(new Error('Could not authorize socket connection'));}
+  });
+  io.on('connection',socket=>{
+   connectedSockets.add(socket);
+   socket.on('aviator:watch',async ack=>{try{const player=await access({player:socket.data.player},'aviator');socket.data.player=player;socket.join('game:aviator');socket.emit('aviator:state',{...aviator.snapshot(),serverTime:Date.now()});if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
+   socket.on('matka:watch',async ack=>{try{const player=await access({player:socket.data.player},'matka');socket.data.player=player;socket.join('game:matka');if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
+   socket.on('board:command',async(payload,ack)=>{
+    if(!socket.data.game||payload?.game!==socket.data.game){if(typeof ack==='function')ack({ok:false,message:'Join this game before sending commands.'});return;}
+    const now=Date.now();if(socket.data.lastCommandAt&&now-socket.data.lastCommandAt<100){if(typeof ack==='function')ack({ok:false,message:'You are sending actions too quickly.'});return;}
+    socket.data.lastCommandAt=now;
+    try{const result=await commandFor(socket.data.player,payload);if(typeof ack==='function')ack(result);}
+    catch(error){if(typeof ack==='function')ack({ok:false,message:error.message||'Action failed.'});}
+   });
+   socket.on('board:watch',async(payload,ack)=>{
+    const game=payload?.game;
+    try{
+     const player=await access({player:socket.data.player},game);
+     const s=await getService();
+     s.ping(player,game);
+     socket.data.player=player;
+     socket.data.game=game;
+     socket.join(`board:${game}`);
+     socket.emit('board:state',{game,online:s.onlineCount(game),room:s.active(player.id)?s.snapshot(s.active(player.id),player.id):null});
+     if(typeof ack==='function')ack({ok:true});
+    }catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}
+   });
+   socket.on('disconnect',()=>connectedSockets.delete(socket));
+  });
+  const timer=setInterval(async()=>{
+   if(!connectedSockets.size)return;
+   try{
+    const s=await getService();s.tick();
+    for(const socket of connectedSockets){
+     const player=socket.data.player,game=socket.data.game;
+     if(!player||!game||!socket.connected)continue;
+     s.ping(player,game);
+     const room=s.active(player.id);
+     socket.emit('board:state',{game,online:s.onlineCount(game),room:room?s.snapshot(room,player.id):null});
+    }
+   }catch(error){console.error('board socket update failed:',error.message);}
+  },750);
+  timer.unref?.();
+ }
+ return {attachSocket};
 }
 module.exports={boardRoutes};

@@ -8,6 +8,20 @@ function flight(s, point=4) {return tick(s,t+6000,point);}
 test('Starts waiting with two independent slots and demo credits',()=>{
  const s=makeInitialState(4950,t);assert.equal(s.phase,'waiting');assert.equal(s.bets.length,2);assert.equal(s.credits,4950);
 });
+test('Shared server rounds synchronize phase, round history and queued practice bets',()=>{
+ let s=makeInitialState(100,t);s=move(s,{type:'PLACE',id:0,now:t});
+ s=move(s,{type:'SYNC_SERVER',round:{roundId:1,phase:'flying',multiplier:1.2,phaseStarted:t+5900,phaseEnds:0,serverTime:t+5900}});
+ assert.equal(s.bets[0].status,'active');assert.equal(s.phase,'flying');
+ s=move(s,{type:'SYNC_SERVER',round:{roundId:1,phase:'crashed',multiplier:1.5,phaseStarted:t+7000,phaseEnds:t+9900,history:[{id:1,mult:1.5}],serverTime:t+7000}});
+ assert.equal(s.bets[0].status,'lost');assert.equal(s.history[0].mult,1.5);assert.equal(s.credits,80);
+ s=move(s,{type:'SYNC_SERVER',round:{roundId:2,phase:'waiting',multiplier:1,phaseStarted:t+9900,phaseEnds:t+15800,history:[{id:1,mult:1.5}],serverTime:t+9900}});
+ assert.equal(s.roundId,2);assert.equal(s.bets[0].status,'idle');
+});
+test('Shared Aviator rounds settle a practice auto cashout at its selected target',()=>{
+ let s=makeInitialState(100,t);s=move(s,{type:'SET_AUTO_MODE',id:1,enabled:true});s=move(s,{type:'SET_AUTO_TARGET',id:1,value:1.2});s=move(s,{type:'PLACE',id:1,now:t});
+ s=move(s,{type:'SYNC_SERVER',round:{roundId:1,phase:'flying',multiplier:1.25,phaseStarted:t+5900,phaseEnds:0,serverTime:t+7000}});
+ assert.equal(s.bets[1].status,'cashed');assert.equal(s.bets[1].exitMult,1.2);assert.equal(s.credits,102);
+});
 test('Countdown changes state and begins flight at deadline',()=>{
  let s=makeInitialState(100,t);s=tick(s,t+2000);assert.equal(s.phase,'waiting');assert.equal(s.clock,t+2000);s=tick(s,t+5900,4);assert.equal(s.phase,'flying');assert.equal(s.crashPoint,4);
 });

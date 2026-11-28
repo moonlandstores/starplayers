@@ -119,7 +119,8 @@ function createApp({store, mail, origin='http://localhost:5173', secure=false, a
   require('./banner-settings').bannerRoutes({app,store,wrap,adminAuth,rate,isAdmin});
   require('./game-fees').feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
   require('./matka-practice').matkaRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,localScoring:true,localAccess:localReset});
-  require('./board-live/routes').boardRoutes({app,store,wrap,auth,rate,local:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  const boardLive=require('./board-live/routes').boardRoutes({app,store,wrap,auth,rate,local:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
+  app.locals.attachBoardLiveSocket=boardLive.attachSocket;
   require('./ludo-friends').friendRoutes({app,store,wrap,auth,rate,local:localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)});
   app.use('/api',(req,res)=>res.status(404).json({message:'Endpoint unavailable in practice mode.'}));
   app.use('/control-vault-2df604624a',(req,res,next)=>{res.set('Cache-Control','no-store');next();});
@@ -135,7 +136,11 @@ if(require.main===module){
   if(process.env.NODE_ENV==='production'&&!origin.startsWith('https://'))throw new Error('Production requires HTTPS APP_ORIGIN.');
   const store=local?await require('./local-store').localStore(path.join(__dirname,'.local-practice','db.json')):firestoreStore();
   const mail=local?async({id,token,kind})=>console.log(`LOCAL TEST ${kind}: ${origin}/reset#token=${encodeURIComponent(token)}&id=${encodeURIComponent(id)}`):sendMail;
-  createApp({store,mail,origin,localReset:local,secure:origin.startsWith('https://'),superadminPassword:process.env.SUPERADMIN_PASSWORD||''}).listen(process.env.PORT||5001,local?'127.0.0.1':'0.0.0.0',()=>console.log('StarPlayers practice server ready'));
+  const app=createApp({store,mail,origin,localReset:local,secure:origin.startsWith('https://'),superadminPassword:process.env.SUPERADMIN_PASSWORD||''});
+  const http=require('node:http'),{Server}=require('socket.io');
+  const server=http.createServer(app),io=new Server(server,{cors:{origin,credentials:true},allowRequest:(req,callback)=>callback(null,req.headers.origin===origin||!req.headers.origin)});
+  app.locals.attachBoardLiveSocket(io);
+  server.listen(process.env.PORT||5001,local?'127.0.0.1':'0.0.0.0',()=>console.log('StarPlayers practice server ready'));
   })().catch(e=>{console.error(e.message);process.exitCode=1;});
 }
 module.exports={createApp,validPhone};
