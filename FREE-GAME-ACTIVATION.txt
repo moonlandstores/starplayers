@@ -1,0 +1,5 @@
+Current signup, referral, game unlock and payment instructions are in ACCESS-SETUP.md. These supersede earlier welcome-claim and payment descriptions below.
+
+LOCAL FREE GAME ACTIVATION UPDATE
+
+New accounts start with 0 coins. In the lobby, Claim 200 free coins unlocks the games. No payment is required. When referrals are enabled, a valid referred account's first claim gives the new player 150 extra free coins and the referrer 150 coins. The transaction is atomic and repeat claims do not grant additional coins. Test deposits, withdrawal requests and their simulated credit ledgers remain separate. Existing persisted game balances are kept, but accounts without the activation flag must claim once to unlock; an old implicit 1,000-coin default is no longer used. Admin grants and bulk bonuses do not replace the free activation step. Hosted mode is unchanged.

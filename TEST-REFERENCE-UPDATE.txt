@@ -1,0 +1,1 @@
+Test reference entry now accepts twelve synthetic digits without requiring the user to type TEST-. The frontend adds the TEST- namespace before submission. Backend validation, duplicate prevention, administrator review and the separation from the free game wallet are unchanged. Do not enter a real bank UTR.

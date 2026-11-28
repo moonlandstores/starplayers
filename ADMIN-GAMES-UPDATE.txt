@@ -1,0 +1,20 @@
+STARPLAYERS — Games Control Center
+
+Admin > Games (/admin/games) replaces the old Games · Matka navigation button.
+Four responsive cards link to individual pages:
+ /admin/games/ludo
+ /admin/games/aviator
+ /admin/games/snake
+ /admin/games/matka
+The legacy /admin/matka-results link still works.
+
+Both staff roles can see game availability and local practice activity reports.
+Matka includes the existing sample round/result management.
+Super Admin alone can change per-game availability; server authorization is enforced.
+Changes are audited. The dashboard continues to poll every five seconds.
+Game availability controls the existing lobby/entry gate; it does not guarantee termination of in-progress sessions.
+Referral settings remain in Game Settings; saving them no longer overwrites game availability.
+No game outcome manipulation or real-money functionality added.
+Game reports for Ludo, Aviator and Saanp-Seedhi remain client-reported, not independently verified. Matka uses recorded sample results.
+
+Local startup: configure backend/.env as before, then run node start-local.cjs from project root. Back up previous local database and .env before replacing the project.

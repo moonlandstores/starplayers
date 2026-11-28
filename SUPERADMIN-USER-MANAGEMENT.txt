@@ -1,0 +1,11 @@
+Super Admin: Players -> Create user, Edit, Adjust coins, Remove account (archive).
+Local practice mode only. User IDs are generated; initial password is hashed by the backend.
+Adjust coins changes the common free-game wallet, not test deposit grants or real money.
+Changes show when the player wallet refreshes, such as returning to the lobby.
+Remove account disables login and invalidates existing sessions; preserves all records.
+Revoke a delegated admin role before editing/removing that account.
+Normal admin only sees Deposits and Banners; other privileged APIs reject access.
+Existing delegated admin login remains unchanged.
+Local test: 13 backend logic tests and 13 frontend engine/cache tests passed; JSX syntax checked.
+Full frontend build, HTTP authentication integration and browser testing not performed.
+Backup your existing .env and backend/.local-practice directory before moving to the new package.

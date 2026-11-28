@@ -1,0 +1,7 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');const {gameReport,manualReport}=require('../admin-reports');
+test('game reporting separates client activity, sample rounds, refunds and manual grants',async()=>{
+ const player={id:'1234567',name:'Example'};
+ const store={list:async c=>({players:[player],localGameOps:[{playerId:player.id,game:'ludo',delta:-20},{playerId:player.id,game:'ludo',delta:90},{docId:player.id+'_legacy',delta:30},{playerId:player.id,game:'aviator',delta:-5}],matkaRounds:[{simulation:true,entries:{[player.id]:[{spentCoins:10,returnedCoins:90,status:'correct'},{spentCoins:20,returnedCoins:0,status:'incorrect'},{spentCoins:30,returnedCoins:30,status:'cancelled'},{spentCoins:40,status:'pending'}]}},{simulation:false,entries:{[player.id]:[{points:999,status:'correct'}]}}],adminAudit:[{docId:'a',actor:'staff',actorRole:'admin',target:player.id,action:'local_free_coins_adjusted',delta:50,before:100,after:150,reason:'QA'},{docId:'b',action:'test_request_approved',amount:100}]}[c]||[])};
+ const rows=await gameReport(store),by=g=>rows.find(r=>r.game===g);assert.equal(by('ludo').net,70);assert.equal(by('ludo').source,'client_reported');assert.equal(by('matka').added,90);assert.equal(by('matka').used,100);assert.equal(by('matka').refunds,30);assert.equal(by('matka').net,20);assert.equal(by('matka').pending,40);assert.equal(by('unknown').net,30);assert.equal(by('aviator').net,-5);assert.equal((await manualReport(store)).length,1);assert.equal((await manualReport(store))[0].delta,50);
+});

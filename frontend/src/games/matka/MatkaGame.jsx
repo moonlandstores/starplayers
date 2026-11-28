@@ -1,0 +1,157 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {Link,useParams} from 'react-router-dom';
+import {api,refreshGameWallet,flushGameWallet} from '../../practice';
+import bg from './bg.png';
+import './Matka.css';
+import './MatkaPractice.css';
+
+export const marketNames={kalyan:'Kalyan',mumbai:'Main Mumbai'};
+export const predictionNames={OPEN:'Open',CLOSE:'Close',JODI:'Jodi',OPEN_PANNA:'Open panna',CLOSE_PANNA:'Close panna'};
+const displayStatus={pending:'Pending',correct:'Correct',incorrect:'Incorrect',cancelled:'Cancelled'};
+
+export function ResultLine({result}){
+  return result
+    ? <div className="mp-result">{result.OPEN_PANNA} – {result.JODI} – {result.CLOSE_PANNA}<small>Result • Open {result.OPEN} / Close {result.CLOSE}</small></div>
+    : <p className="mp-muted">Result not published</p>;
+}
+
+const day=t=>{const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+const key=p=>p.type+':'+p.number;
+const ank=n=>[...n].reduce((a,b)=>a+Number(b),0)%10;
+
+function Entries({entries=[]}){
+  return entries.length
+    ? <div className="mp-entrylist">{entries.map(p=><div key={key(p)}><strong>{predictionNames[p.type]} · {p.number}{p.selectionCoins!=null&&<small>{p.spentCoins!=null?'Used':'Selected'}: ₹{p.selectionCoins}</small>}</strong><span className={'mp-state '+p.status}>{displayStatus[p.status]} {p.spentCoins!=null?` · Returned ₹${p.returnedCoins||0}`:p.points?` · +${p.points} point(s)`:''}</span></div>)}</div>
+    : <p className="mp-muted">No predictions yet.</p>;
+}
+
+export default function MatkaGame(){
+  const {market:raw}=useParams(),market=Object.hasOwn(marketNames,raw)?raw:null,historyPage=raw==='history';
+  const [data,setData]=useState(null),[type,setType]=useState('OPEN'),[selected,setSelected]=useState([]),[selectionCoins,setSelectionCoins]=useState('10'),[filter,setFilter]=useState(''),[date,setDate]=useState(''),[marketFilter,setMarketFilter]=useState('all'),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+
+  const reload=async()=>{await flushGameWallet();const d=await api('/matka/status');setData(d);if(d.simulation)await refreshGameWallet();};
+
+  useEffect(()=>{
+    let live=true;
+    const tick=()=>api('/matka/status')
+      .then(d=>{if(live){setData(d);if(d.simulation)refreshGameWallet().catch(()=>{});}})
+      .catch(e=>{if(live)setMessage(e.message);});
+    tick();
+    const timer=setInterval(tick,4000);
+    return()=>{live=false;clearInterval(timer);};
+  },[]);
+
+  const round=data?.markets.find(m=>m.market===market)?.round;
+  useEffect(()=>{setType('OPEN');setSelected([]);setSelectionCoins('10');setFilter('');setMessage('');},[market,round?.id]);
+
+  const saved=round?.predictions||[];
+  const max=Math.max(0,20-saved.length);
+  const savedKeys=new Set(saved.map(key));
+  const draft=selected.filter(p=>!savedKeys.has(key(p)));
+  const length=type==='JODI'?2:type.endsWith('PANNA')?3:1;
+  const numbers=Array.from({length:length===3?1000:length===2?100:10},(_,i)=>String(i).padStart(length,'0')).filter(n=>n.includes(filter));
+  const validCoins=/^\d{1,5}$/.test(selectionCoins)&&Number(selectionCoins)>=1&&Number(selectionCoins)<=10000;
+  const sim=!!data?.simulation&&(!round||!!round.simulation);
+  const total=draft.reduce((sum,p)=>sum+p.selectionCoins,0);
+
+  const history=(data?.history||[]).filter(r=>(marketFilter==='all'||r.market===marketFilter)&&(!date||(r.predictions||[]).some(p=>day(p.at||r.createdAt)===date)));
+  const historyEntries=history.flatMap(r=>(r.predictions||[]).filter(p=>!date||day(p.at||r.createdAt)===date));
+  const totals=historyEntries.reduce((a,p)=>({used:a.used+(p.spentCoins||0),returned:a.returned+(p.returnedCoins||0),correct:a.correct+(p.status==='correct'?1:0),incorrect:a.incorrect+(p.status==='incorrect'?1:0)}),{used:0,returned:0,correct:0,incorrect:0});
+
+  const simpleTypes=useMemo(()=>Object.entries(predictionNames),[]);
+
+  function toggle(number){
+    if(!validCoins)return;
+    const p={type,number,selectionCoins:Number(selectionCoins)};
+    if(savedKeys.has(key(p)))return;
+    setSelected(old=>old.some(x=>key(x)===key(p))?old.map(x=>key(x)===key(p)?p:x):old.length<max?[...old,p]:old);
+  }
+
+  async function submit(e){
+    e.preventDefault();
+    if(busy||!round||!draft.length)return;
+    setBusy(true);
+    setMessage('');
+    try{
+      await api('/matka/predict',{market,id:round.id,predictions:draft});
+      await reload();
+      setSelected([]);
+      setMessage('Saved. You can add more while the round is open.');
+    }catch(e){
+      setMessage(e.message);
+    }finally{setBusy(false);}
+  }
+
+  return <main className="mp-page" style={{backgroundImage:`linear-gradient(#080d18db,#080d18ef),url(${bg})`}}>
+    <div className="mp-wrap">
+      <header className="mp-head">
+        <Link to={market||historyPage?'/matka':'/'}>← {market||historyPage?'Markets':'Lobby'}</Link>
+        <h2>{historyPage?'Matka history':market?marketNames[market]:'MATKA'}</h2>
+        <Link to="/matka/history">History</Link>
+      </header>
+
+      <div className="mp-topline">
+        <strong>{data?.simulation?`₹${(data.coins??0).toLocaleString()}`:`${data?.points||0} score points`}</strong>
+        <p className="mp-muted">{data?.simulation?'Practice only · Shared game wallet':'Practice only'}</p>
+      </div>
+
+      {historyPage ? (
+        <section className="mp-card">
+          <h3>Prediction history</h3>
+          <div className="mp-history-filters">
+            <label>Market<select value={marketFilter} onChange={e=>setMarketFilter(e.target.value)}><option value="all">All markets</option>{Object.entries(marketNames).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
+            <label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
+            <button onClick={()=>{setDate('');setMarketFilter('all');}}>Clear filters</button>
+          </div>
+          {data?.simulation&&<div className="mp-history-summary"><span>Used <b>{totals.used}</b></span><span>Returned <b>{totals.returned}</b></span><span>Net <b>{totals.returned-totals.used}</b></span><span>Correct / incorrect <b>{totals.correct} / {totals.incorrect}</b></span></div>}
+          {history.length?history.map(r=><article className="mp-history" key={r.id}><strong>{marketNames[r.market]} · {day(r.createdAt)}</strong><ResultLine result={r.result}/><Entries entries={(r.predictions||[]).filter(p=>!date||day(p.at||r.createdAt)===date)}/></article>):<p>No matching predictions.</p>}
+        </section>
+      ) : !market ? (
+        <div className="mp-market-grid">{Object.entries(marketNames).map(([k,n])=>{const r=data?.markets.find(m=>m.market===k)?.round;return <Link key={k} className="mp-market-link" to={'/matka/'+k}><span className="mp-market-status">{r?.state||'No round'}</span><h2>{n}</h2><ResultLine result={r?.result}/><span>Open market →</span></Link>})}</div>
+      ) : (
+        <>
+          <section className="mp-card">
+            <div className="mp-round-head"><h3>Current round</h3><span>{round?.state||'No round'}</span></div>
+            <ResultLine result={round?.result}/>
+            {round?.state==='open' ? (
+              <form className="mp-select-form" onSubmit={submit}>
+                <div className="mp-type-tabs">{simpleTypes.map(([k,label])=><button type="button" key={k} aria-pressed={type===k} onClick={()=>{setType(k);setFilter('');}}>{label}</button>)}</div>
+                <p className="mp-muted mp-inline-note">Saved {saved.length}/20 · You can keep adding more.</p>
+
+                <div className="mp-coins">
+                  <strong>Choose amount (₹)</strong>
+                  <div className="mp-coins-options">{[10,20,50,100].map(v=><button type="button" key={v} aria-pressed={Number(selectionCoins)===v} onClick={()=>setSelectionCoins(String(v))}>₹{v}</button>)}</div>
+                  <label>Custom amount (₹)<input inputMode="numeric" maxLength={5} value={selectionCoins} onChange={e=>setSelectionCoins(e.target.value.replace(/\D/g,''))} placeholder="Enter amount"/></label>
+                  {!validCoins&&<small role="alert">Enter 1 to 10,000.</small>}
+                </div>
+
+                {length===3&&<label className="mp-search">Search<input value={filter} inputMode="numeric" maxLength={3} onChange={e=>setFilter(e.target.value.replace(/\D/g,''))} placeholder="103"/></label>}
+
+                <strong className="mp-step-title">Choose numbers</strong>
+                <div className={'mp-number-grid '+(length>1?'mp-jodi':'')} key={type}>{numbers.map(n=>{const k=type+':'+n,isSaved=savedKeys.has(k),on=draft.some(p=>key(p)===k),active=(draft.find(p=>key(p)===k)||saved.find(p=>key(p)===k));return <button type="button" key={n} aria-pressed={on||isSaved} disabled={busy||!validCoins||isSaved||(!on&&draft.length>=max)} onClick={()=>toggle(n)}>{n}{(on||isSaved)&&<small>₹{active?.selectionCoins||0}</small>}{length===3&&<small>Ank {ank(n)}</small>}</button>})}</div>
+
+                <div className="mp-picked">
+                  <strong>{draft.length}</strong> selected · ₹{draft.reduce((sum,p)=>sum+p.selectionCoins,0).toLocaleString()}
+                  <div className="mp-draft">{draft.map(p=><button type="button" key={key(p)} onClick={()=>setSelected(old=>old.filter(x=>key(x)!==key(p)))}>{predictionNames[p.type]} {p.number} · ₹{p.selectionCoins} ×</button>)}</div>
+                </div>
+
+                {sim&&total>data.coins&&<p role="alert">Insufficient playable balance.</p>}
+                <button disabled={busy||!draft.length||(sim&&total>data.coins)}>{busy?'Saving…':'Confirm'}</button>
+              </form>
+            ) : (
+              <p>{round?.state==='locked'?'Predictions closed. Waiting for result.':round?.state==='published'?'Result published.':'Waiting for admin to create a round.'}</p>
+            )}
+            <p role="status">{message}</p>
+          </section>
+
+          <section className="mp-card">
+            <h3>Your saved predictions</h3>
+            <Entries entries={saved}/>
+            <Link className="mp-history-link" to="/matka/history">View full prediction history →</Link>
+          </section>
+        </>
+      )}
+      {!market&&message&&<p role="status">{message}</p>}
+    </div>
+  </main>;
+}

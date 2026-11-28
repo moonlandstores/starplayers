@@ -1,0 +1,118 @@
+/* src/games/matka/Matka.css */
+body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: linear-gradient(rgba(2, 6, 23, 0.85), rgba(7, 15, 30, 0.92)), url('./bg.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  color: #fff;
+  overflow-x: hidden;
+}
+
+/* Smooth Interactive Buttons */
+button {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+button:active {
+  transform: scale(0.94);
+}
+
+/* Hide Number Input Arrows */
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type=number] {
+  -moz-appearance: textfield;
+}
+
+/* Custom Sleek Gold Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(7, 15, 30, 0.8);
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #f59e0b, #b45309);
+  border-radius: 10px;
+}
+
+/* 🌟 VIP Casino Glassmorphic Containers (Glossy Effect) over bg.png */
+div[style*="background: #1e293b"], 
+div[style*="background: #0f172a"] {
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(245, 158, 11, 0.25) !important;
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+}
+
+/* ✨ Golden Luxury Glow & Pulse for Active/Selected Elements */
+button[style*="background: #22c55e"], 
+button[style*="background: #f59e0b"],
+button[style*="background: #ef4444"] {
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.5);
+  animation: casinoGlow 2.5s infinite ease-in-out;
+}
+
+@keyframes casinoGlow {
+  0% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.3); }
+  50% { box-shadow: 0 0 25px rgba(245, 158, 11, 0.7); }
+  100% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.3); }
+}
+
+/* 🌟 Golden Animated Border for Game Container */
+@keyframes goldGlow {
+  0% {
+    border-color: #d97706;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.4), 0 15px 35px rgba(0,0,0,0.6);
+  }
+  50% {
+    border-color: #f59e0b;
+    box-shadow: 0 0 25px rgba(245, 158, 11, 0.8), 0 15px 35px rgba(0,0,0,0.6);
+  }
+  100% {
+    border-color: #d97706;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.4), 0 15px 35px rgba(0,0,0,0.6);
+  }
+}
+
+.golden-animated-border {
+  border: 2px solid #f59e0b !important;
+  animation: goldGlow 2s infinite ease-in-out;
+}
+
+/* 🪙 Metallic Gold Headers & Accents */
+h2, h3, h4 {
+  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.6);
+}
+
+/* Floating Bottom Confirmation Bar (Mobile Friendly Glass) */
+div[style*="position: fixed"] {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(2, 6, 23, 0.99) 100%) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid rgba(245, 158, 11, 0.4) !important;
+  box-shadow: 0 -15px 40px rgba(0, 0, 0, 0.9) !important;
+  animation: slideUpMobile 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideUpMobile {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}

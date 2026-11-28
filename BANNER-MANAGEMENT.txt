@@ -1,0 +1,19 @@
+Banner management update
+
+Admin and Super Admin: http://localhost:5173/admin/banner-management
+Use the Banners tab, Add photo or Replace photo, choose the display order,
+active status and optional game destination, then Save banner settings.
+Slider interval is 2–60 seconds (default 4). Up to eight banners.
+Recommended image: 1200 x 450, JPG/PNG/WebP, source up to 15 MB.
+Photos are automatically compressed and fit without cropping; different aspect
+ratios may have empty margins. Mobile and laptop size previews are available.
+Existing lobby pages poll for updates every 15 seconds. Rotation pauses on
+hover, manual pause, or reduced-motion preference. Normal player accounts
+cannot edit banners. Changes are audited. Concurrent stale saves are rejected.
+Images and settings use the existing storage adapter; local data persists in
+backend/.local-practice/db.json. This archive does not contain your old local
+database or .env. Back up those files before changing versions. Do not share them.
+Unified single-field player login is restored from the prior unified-login ZIP.
+No changes to game settlement or payment logic. All games remain practice-only.
+Verification: 25 dependency-free tests passed, modified JSX parsed. Full Vite
+build, browser image upload, mobile/laptop rendering and live Firestore not tested.

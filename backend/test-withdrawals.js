@@ -1,0 +1,10 @@
+'use strict';
+const {randomUUID}=require('node:crypto');
+const fail=(status,message)=>Object.assign(Error(message),{status});
+const path=id=>'testWithdrawals/'+id;
+function routes({app,store,wrap,aut,staffAuth,adm,rate,audit}){
+ app.get('/api/practice/withdrawals',aut,wrap(async(req,res)=>res.json(await store.list('testWithdrawals',{field:'playerId',value:req.player.id,limit:100,sort:'at'}))));
+ app.post('/api/practice/withdrawals',aut,rate(10,60000),wrap(async(req,res)=>{const {amount,requestId}=req.body;if(!Number.isSafeInteger(amount)||amount<1||amount>100000||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId))throw fail(400,'Invalid sample request');const id=requestId;const result=await store.tx(async t=>{const prior=await t.get(path(id));if(prior){if(prior.playerId!==req.player.id||prior.amount!==amount)throw fail(409,'Request ID already used');return prior;}const row={id,playerId:req.player.id,amount,state:'pending',at:Date.now(),account:'Sample account • 3456'};t.set(path(id),row);return row;});res.json(result);}));
+ app.post('/api/admin/withdrawal',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{const {id,decision}=req.body;const reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id)||!['approved','rejected'].includes(decision)||(decision==='rejected'&&!reason))throw fail(400,'Select decision and provide rejection reason');const result=await store.tx(async t=>{const d=await t.get(path(id));if(!d)throw fail(404,'Sample request not found');if(d.playerId===req.player.id)throw fail(403,'Another admin must review your own request');if(d.state!=='pending'){if(d.state===decision)return d;throw fail(409,'Decision already recorded');}const row={...d,state:decision,reason:decision==='rejected'?reason:'',reviewedAt:Date.now(),reviewedBy:req.player.id};t.set(path(id),row);audit(t,req.player.id,'sample_withdrawal_'+decision,{target:id,reason:row.reason});return row;});res.json(result);}));
+}
+module.exports={routes};

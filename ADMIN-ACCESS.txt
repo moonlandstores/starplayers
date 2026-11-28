@@ -1,0 +1,37 @@
+STARPLAYERS — ADMIN ACCESS UPDATE
+
+New portal: http://localhost:5173/control-vault-2df604624a
+Old /admin and /superadmin website URLs return to the lobby. API paths remain /api/admin/*.
+A hard-to-guess URL is not a security control: the route is visible in the frontend source.
+Every protected admin API requires a separate password-authenticated admin session.
+Super Admin: 12-digit SUPERADMIN_PASSWORD from backend/.env (no player registration).
+Normal Admin: choose Admin in the console, enter a delegated account's ID/email/mobile and password.
+Super Admin can assign the Admin role in Players. Existing delegated accounts keep their passwords.
+The normal gaming session cannot authorize admin requests. Sessions are HttpOnly, SameSite=Strict,
+Secure under HTTPS, expire in 8 hours, and are invalidated on server restart. Staff password/role
+changes, suspension, archive and logout invalidate staff sessions. Login attempts are rate-limited.
+All role restrictions remain; the protected SPA shows the login until the server accepts a session.
+It does not require a password on every click within a valid session. MFA is not included.
+
+Page suffixes under /control-vault-2df604624a:
+reference-t9 = UTR requests; requests-w6 = withdrawals; directory-p3 = players;
+catalog-g4 = games; catalog-g4/ludo, /aviator, /snake, /matka (under catalog-g4) = game pages;
+media-b2 = ads; metrics-f4 = game reports; review-a8 = manual adjustments;
+alias-u2 = sample UPI settings; config-s8 = game settings; campaign-r7 = bulk bonus;
+ledger-e5 = credit history; audit-log-h7 = audit; sandbox-x6 = local test reset.
+
+LOCAL START: copy backend/.env.example to backend/.env if missing; set a fresh private 12-digit
+SUPERADMIN_PASSWORD. From project root run node start-local.cjs. Website port 5173, API port 5001.
+Backup existing local database and .env before switching project folders. Never publish these files.
+
+HOSTED PRACTICE: Render Blueprint from render.yaml, private Git repository, Firestore rules/indexes,
+verified email sender and Resend key. Set APP_ORIGIN to the exact HTTPS Render URL without trailing
+slash; FIREBASE_SERVICE_ACCOUNT_JSON, RESEND_API_KEY, MAIL_FROM and SUPERADMIN_PASSWORD in Render
+secrets. Do not enable LOCAL_PRACTICE in production. See README Render + Firebase section.
+Local-only shared game wallet, bulk bonus, manual free-coin adjustment and local user management
+are not available in hosted mode. Hosted Matka uses free score points; no real payments or payouts.
+Do not expose the console to the public before MFA, dependency/security audit and live smoke tests.
+Client-side game logic is downloadable and must not be trusted for financial settlement.
+
+Verification: 33 dependency-free tests passed. HTTP integration tests included but not run here
+because Express/dotenv are unavailable; Vite build/browser/Firebase/Render deployment unverified.

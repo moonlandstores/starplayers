@@ -1,0 +1,8 @@
+Admin mobile update (local practice)
+- Admin and Super Admin: Players search, free game coin balance, Matka sample rounds, banner management, UTR request reviews, separate fictional withdrawal request reviews.
+- Admin can edit player names only; owner retains email/mobile, create/archive, role and coin adjustments, sample UPI settings and system settings.
+- Dashboard polls every 5 seconds; request badges count pending records, and drafts are preserved during background refresh. Recent 200 requests in each list, all local players (hosted list limited to 200).
+- Mobile navigation is a 3-column grid with card-style player and deposit lists.
+- Withdrawal uses fictional sample account only, no bank details stored, no payout or wallet deduction. Approval is a simulated review; rejected requests require reasons. Existing financial records and audit logs preserved.
+- No production banking integration. Full browser build and Firebase testing not performed.
+- Run backend npm install and npm start; frontend npm install and npm run dev. Preserve backend .env and local data before replacing folders.

@@ -1,0 +1,38 @@
+STARPLAYERS — SHARED LOCAL GAME WALLET
+
+Start the application from the StarPlayers folder:
+  cp -n backend/.env.example backend/.env
+  Set your own 12-digit SUPERADMIN_PASSWORD in backend/.env.
+  node start-local.cjs
+Open http://localhost:5173 and sign in as a player. Super Admin: /admin.
+Stop old servers first. Node 22+ and npm dependencies are required.
+
+The lobby, offline/bot Ludo, Aviator, Saanp-Seedhi and local Matka use one free,
+non-redeemable balance. New local accounts start at zero. Claim 200 free welcome coins once to unlock games.
+Existing local Matka simulation balances are preserved in their existing ledger
+if the same local database file is reused. Old browser-only grant-funded balances
+are not merged. Online Friends Ludo and local pass-and-play remain free and do not
+charge a stake. Game ON/OFF controls remain in place. Local games are unlocked
+without submitting a test deposit.
+
+Matka deducts and returns coins through its existing local server transaction.
+The other three games send local simulation deltas to the shared ledger; the
+lobby reloads the balance on entry and during periodic status refresh.
+Normal exit waits for queued updates. Duplicate operation IDs are rejected or
+replayed without applying a delta twice. The Snake profile no longer applies an
+additional wallet delta after updating its coin total.
+
+Payment requests, referral test grants and withdrawal previews are separate.
+They do not buy, redeem, fund or withdraw these free game coins. No real money.
+The local game wallet endpoints are registered only for loopback local mode.
+Hosted/Firebase mode retains its prior behavior. The offline engines are still
+client-authoritative, and the localhost change API accepts client game deltas.
+This is not a secure production wallet, not a competitive multiplayer ledger,
+and not suitable for real money. Use one active game/tab per account. Abrupt tab
+closure or network loss can interrupt pending updates; cross-tab concurrency and
+live browser behavior have not been validated.
+
+Tests: 23 automated logic/cache tests (including prior Matka, Ludo, admin and
+Aviator tests), 27 frontend JS/JSX/MJS source files parsed. Full npm build,
+Express HTTP authentication tests and actual browser/mobile gameplay were not
+run here because the project dependencies are not installed in this environment.

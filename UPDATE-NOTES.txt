@@ -1,0 +1,11 @@
+StarPlayers — Login and prediction history update
+
+- Login via registered 10-digit mobile, seven-digit or legacy user ID, or email. Password is still required. Show/hide password control.
+- Deposit test form: manual TEST- followed by 12 fictional digits; no reference generator. View Scanner opens the non-payable test illustration. Never submit a bank UTR or send money.
+- Free Matka practice: multi-select predictions across all five categories, confirm together, return and add more while open, maximum 20 unique entries per round. Previous single-entry documents remain readable. Results award one separate non-redeemable point per correct prediction. Duplicate submissions and repeated publication do not duplicate points.
+- Searchable three-digit chart 000–999 (includes 100–999). History /matka/history with date and market filters, latest 30 rounds. No stakes, cash payout, payout multipliers or wallet transfers.
+- Existing admin and other game interfaces retained. Super Admin password remains in backend/.env only.
+
+Startup: stop old servers first. Extract ZIP. In project root run node start-local.cjs after setting backend/.env (copy .env.example if missing, set private 12-digit SUPERADMIN_PASSWORD). Or run npm install && npm start from backend, and npm ci && npm run dev from frontend in separate terminals. Website http://localhost:5173, admin http://localhost:5173/admin.
+
+Validation: 8 dependency-free backend tests and 12 existing Aviator tests passed. JSX syntax checked. HTTP authentication tests updated but not executed; npm dependencies unavailable. Full frontend build, mobile browser, hosted Firebase tests not performed. New login aliases therefore not end-to-end verified. No production payment functionality.

@@ -1,0 +1,7 @@
+LOCAL NON-REDEEMABLE PRACTICE COINS ONLY
+Super Admin > Games > Ludo or Saanp-Seedhi > Commission settings.
+Independent 2, 3, 4-player settings for each game, default 15%, integer 0–30%.
+Normal Admin can view, not save. Settings updates are audited, with a revision check.
+Optional nonzero entry bot practice matches use the displayed rate, locked when a match starts. Free entry, pass-and-play and online friends remain free. A rate change before start requires review. Hosted mode retains legacy behavior and cannot change these local settings.
+No real payments, actual cash commission, new live multiplayer, or independently verified per-match fee collection. Existing client-authoritative game reports are not a verified financial ledger.
+Tests: node --test backend/test/game-fees.test.js frontend/test/board-fees.test.mjs (from root).

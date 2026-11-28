@@ -1,0 +1,11 @@
+StarPlayers — Local virtual-coin audit update
+
+Both staff roles can adjust a verified, active non-staff user's free game coins in Players > Adjust coins. Reason is required; negative balances, self/staff targets, duplicate operations and invalid amounts are rejected. No adjustment is linked to UTR approval or payment records. User creation/removal and test grant credits remain Super Admin only.
+
+Super Admin > Manual adjustments (/admin/manual-adjustments): lists adjustments with recorded actor, target, reason, date, before/after balances when available, and source. Navigation badge counts all recorded positive Normal Admin free-coin adjustments (not unread notifications). Reports refresh every five seconds. Older audit entries may lack actor role or balance fields.
+
+Both roles > Game reports (/admin/game-performance): aggregate local free-coin changes per player and game, sorted by net change; search and filter. Matka derives from server-recorded simulation rounds. Ludo, Aviator and Saanp-Seedhi values are client-reported wallet deltas, NOT verified wins or losses. Refunds and credits may be included in these deltas. Old unlabelled entries remain Unknown. No fabricated historical data or real money. Online friend games without coin movements do not appear. Reports do not modify game outcomes.
+
+These features are restricted to the localhost practice environment. Existing local DB and .env are not included. Back up existing backend/.local-practice and .env before replacing source. Never share the password. Start with node start-local.cjs from project root after configuring .env, or use npm install and npm start in backend and npm install and npm run dev in frontend.
+
+Validation: 30 selected Node tests (route/logic and game regression), JSX syntax and archive integrity. Actual HTTP auth tests requiring external dependencies, full Vite build, and browser/mobile visual verification not run here.

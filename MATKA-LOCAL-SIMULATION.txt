@@ -1,0 +1,20 @@
+STARPLAYERS — LOCAL MATKA SIMULATION UPDATE
+
+Start using the existing START-HERE.txt instructions. Configure backend/.env:
+PORT=5001
+APP_ORIGIN=http://localhost:5173
+LOCAL_PRACTICE=true
+SUPERADMIN_PASSWORD=<your private 12-digit password>
+
+From the project root: node start-local.cjs
+Website: http://localhost:5173
+Admin: http://localhost:5173/admin/matka-results
+History: http://localhost:5173/matka/history
+
+New local accounts start with zero coins. Claim 200 free welcome coins once to unlock games. No deposit is needed. The lobby displays this shared free game wallet. Coins cannot be bought, withdrawn, redeemed, or granted via payment approval. Hosted/Firebase rounds continue the original one-point free-prediction mode. Create a NEW sample round after completing/cancelling any older round. Old results and points are not retroactively modified.
+
+Local simulation rules: Open/Close 9x, Jodi 90x, Single/Double/Triple panna 150x/300x/600x. Panna ratios are illustrative fixed defaults, not actual market rates. These are gross coin returns, including the original selection value. For example, 10 coins used on a correct Open returns 90 coins; net change is +80. Incorrect selections return zero. Select individual values first, then touch numbers, confirm; maximum 20 unique selections per round. Duplicate submission does not use coins again. An existing confirmed selection cannot be changed. The number chart includes 000–999 for leading-zero examples. The admin creates, locks and publishes sample rounds. Publishing is immutable; duplicate publication does not award again. Cancelling unfinished local rounds refunds their simulation coins.
+
+Separate history shows the user's used/returned coins, net difference and correct/incorrect counts for latest 30 rounds, with date and market filtering. Pending selections are included in used totals. Older rounds retain old score behavior. Payment interface shows the non-scannable placeholder after amount, then merchant name, non-payable alias, test app choices and synthetic reference. No real QR upload, payment app launch, actual UTR or real bank payout. Existing mobile/ID/email login choices and password visibility retained. Multipliers are fixed, not configurable by admin. No real-money operation.
+
+Verified: 9 backend logic tests (including local simulation); 12 Aviator tests; 14 JSX files parsed with no syntax errors. Full npm build, HTTP login integration, and browser/mobile layout not verified in this environment.

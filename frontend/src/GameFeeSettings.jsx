@@ -1,0 +1,9 @@
+import React,{useEffect,useState} from 'react';
+import {api} from './practice';
+export default function GameFeeSettings({game,superAdmin}){
+ const [config,setConfig]=useState(null),[draft,setDraft]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ async function load(){const c=await api('/admin/game-fees');setConfig(c);setDraft({...c.rates[game]});}
+ useEffect(()=>{setConfig(null);setDraft(null);load().catch(e=>setMessage(e.message));},[game]);
+ async function save(e){e.preventDefault();setBusy(true);setMessage('');try{const c=await api('/admin/game-fees',{revision:config.revision,rates:{...config.rates,[game]:draft}});setConfig(c);setDraft({...c.rates[game]});setMessage('Saved. Applies to new local practice matches.');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
+ return <section className="sp-game-fees"><h3>Commission settings</h3><p className="sp-note">Play-only amounts in ₹. Fee applies to optional local practice bot matches with a paid entry from the play balance; zero-entry and friends modes are free. No cash commission.</p>{config&&!config.enabled?<p>Local settings unavailable in hosted mode.</p>:draft&&config?<form className="sp-form" onSubmit={save}><div className="sp-fee-grid">{[2,3,4].map(n=><label key={n}>{n} Players<div className="sp-fee-field"><input aria-label={`${n} player fee percentage`} type="number" min="0" max="30" step="1" required readOnly={!superAdmin} value={draft[n]} onChange={e=>setDraft({...draft,[n]:e.target.value===''?'':Number(e.target.value)})}/><span>%</span></div></label>)}</div>{superAdmin&&<button disabled={busy||Object.values(draft).some(x=>!Number.isInteger(x)||x<0||x>30)}>Save commission settings</button>}<button type="button" disabled={busy} onClick={()=>load().catch(e=>setMessage(e.message))}>Refresh settings</button></form>:<p>Loading settings…</p>}<p role="status">{message}</p></section>;
+}

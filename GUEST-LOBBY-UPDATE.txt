@@ -1,0 +1,9 @@
+Guest lobby and CSS update
+- Public home (/) shows current admin-managed banners and all four game cards before login.
+- Guest game and account-only navigation opens a login/sign-up prompt. Direct game URLs redirect to login; the existing authenticated game gate and free activation remain in force.
+- /login and /signup are separate pages. Existing single-field login and email/password setup remain. Referral query is passed to signup from guest home.
+- Mobile: two-column games; desktop: four columns. Responsive navigation, scoped CSS, game artwork retained. No duplicate top profile button.
+- Existing admin routes, game logic, free coin wallet, banners and database schemas unchanged. No real-money functionality added. All game coins remain non-redeemable.
+- Local setup: copy backend/.env.example to backend/.env if missing, set a new private 12-digit SUPERADMIN_PASSWORD. Install dependencies and run backend npm start and frontend npm run dev in separate terminals.
+- Back up existing backend/.local-practice data and .env before replacing project files.
+- Verification: 32 existing dependency-free automated tests passed; 18 JSX source files transpile without syntax diagnostics. Full browser, dependency-based authentication tests and production build not performed in this environment.

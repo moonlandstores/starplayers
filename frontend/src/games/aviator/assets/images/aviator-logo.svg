@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="240" viewBox="0 0 840 240"><defs>
+<linearGradient id="red" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff3665"/><stop offset=".55" stop-color="#ff0640"/><stop offset="1" stop-color="#cb002d"/></linearGradient></defs>
+<text x="23" y="163" font-size="153" font-weight="900" font-style="italic" font-family="Georgia,serif" fill="url(#red)" letter-spacing="-9">Aviator</text><path d="M18 178 Q265 206 645 170" fill="none" stroke="#ef0643" stroke-width="12" stroke-linecap="round"/><path d="M636 169 l44 -25 -18 37Z" fill="#fa1249"/></svg>
