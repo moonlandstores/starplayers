@@ -53,7 +53,7 @@ function BrandLogo({ height = 46 }) {
       alt="StarPlayer"
       onError={() => setFailed(true)}
       style={{
-        height: `${height}px',
+        height: `${height}px`,
         width: 'auto',
         maxWidth: '220px',
         objectFit: 'contain',
@@ -202,7 +202,8 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
     <div
       className="sp-auth-page"
       style={{
-        backgroundImage: `linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,.9)),url('/images/StarPlayers-bg1.jpg')`,
+        backgroundImage:
+          'linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.9)), url("/images/StarPlayers-bg1.jpg")',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         minHeight: '100vh',
