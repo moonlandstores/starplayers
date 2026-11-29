@@ -2,6 +2,9 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
+import planeUrl from './assets/images/plane-red.png';
+import logoUrl from './assets/images/aviator-logo.png';
+import burstUrl from './assets/images/crash-burst.png';
 import './AviatorGame.css';
 
 function multColor(v) {
@@ -28,10 +31,9 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
-  const progress = 1 - Math.exp(-elapsed / 5.2);
-  const drift = Math.sin(elapsed * 0.9) * progress;
-  const x = 87 + 700 * progress;
-  const y = 356 - 269 * progress ** 1.4 + drift * 10;
+  const multProgress = Math.min(1, Math.log10(Math.max(1, state.multiplier)) / 2);
+  const x = flying ? Math.min(820, 87 + elapsed * 58) : 87;
+  const y = flying ? Math.max(54, 348 - multProgress * 275 - Math.min(45, elapsed * 6)) : 356;
   const cp1x = 87 + (x - 87) * 0.45;
   const cp1y = 354;
   const cp2x = 87 + (x - 87) * 0.78;
@@ -49,8 +51,8 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         <svg viewBox="0 0 900 410" preserveAspectRatio="none" className="av-chart" aria-hidden="true">
           <defs>
             <linearGradient id="avTrailRed" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#43e6c5" stopOpacity=".68" />
-              <stop offset="1" stopColor="#43e6c5" stopOpacity=".06" />
+              <stop offset="0" stopColor="#ff1148" stopOpacity=".68" />
+              <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
           </defs>
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
@@ -64,26 +66,27 @@ function FlightStage({ state, timeLeft, syncedNow }) {
           {flying && (
             <>
               <path d={area} fill="url(#avTrailRed)" />
-              <path d={path} stroke="#43e6c5" strokeWidth="12" opacity=".24" fill="none" />
-              <path d={path} stroke="#82ffde" strokeWidth="6" fill="none" strokeLinecap="round" />
+              <path d={path} stroke="#fa1042" strokeWidth="12" opacity=".24" fill="none" />
+              <path d={path} stroke="#ff144c" strokeWidth="6" fill="none" strokeLinecap="round" />
             </>
           )}
         </svg>
-        {!crashed && (
-          <div aria-hidden="true" className="sp-flight-craft" style={{
-            left: `${x / 9}%`, top: `${y / 4.1}%`,
-            transform: `translate(-35%, -63%) rotate(${flying ? -12 - 4 * progress : 0}deg)`
-          }}>
-            <svg viewBox="0 0 88 48" fill="none">
-              <path d="M4 30 27 25 15 6 25 5 48 21 71 15Q81 13 85 17Q83 22 72 25L52 31 39 44 30 44 35 33 14 36Z" fill="#83ffdc"/>
-              <path d="m9 30 57-12-19 9-31 7Z" fill="#268f96"/>
-              <path d="m61 18 9-3 7 1-6 4Z" fill="#12384a"/>
-            </svg>
-          </div>
+        {flying && (
+          <img
+            className="av-plane av-plane-flight"
+            src={planeUrl}
+            alt="Red airplane climbing as multiplier increases"
+            style={{
+              left: `${(x / 900) * 100}%`,
+              top: `${(y / 410) * 100}%`,
+              transform: 'translate3d(-50%, -50%, 0)',
+              willChange: 'left, top',
+            }}
+          />
         )}
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
-            
+            <img src={planeUrl} alt="" className="av-plane-parked" />
             <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
             <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
@@ -97,8 +100,8 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         )}
         {crashed && (
           <div className="av-center-state av-crashed">
-            
-            <span>FLIGHT ENDED</span>
+            <img src={burstUrl} alt="" />
+            <span>FLEW AWAY!</span>
             <strong>{state.multiplier.toFixed(2)}x</strong>
           </div>
         )}
@@ -442,7 +445,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
       <div className="av-app">
         <header className="av-header">
           <div className="av-brand">
-            <b className="sp-brand">StarPlayers <span>Flight</span></b>
+            <img src={logoUrl} alt="Aviator" />
             <button type="button" className="av-help-btn" aria-label="How to play" onClick={() => { play('tap'); setHelpOpen(true); }}>?</button>
           </div>
           <div className="av-header-right">
