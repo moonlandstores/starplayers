@@ -7,7 +7,6 @@ import logoUrl from './assets/images/aviator-logo.png';
 import burstUrl from './assets/images/crash-burst.png';
 import './AviatorGame.css';
 
-const DEMO_MULTIPLIERS = [5.96, 1.13, 13.40, 1.33, 16.82, 1.28, 2.47];
 function multColor(v) {
   return v >= 10 ? 'purple' : v >= 2 ? 'pink' : 'blue';
 }
@@ -115,7 +114,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   );
 }
 
-function BetPanel({ panel, phase, multiplier, onAction, play, syncedNow }) {
+function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedNow }) {
   const [amountInput, setAmountInput] = useState(String(panel.amount));
   useEffect(() => {
     setAmountInput(String(panel.amount));
@@ -146,7 +145,7 @@ function BetPanel({ panel, phase, multiplier, onAction, play, syncedNow }) {
         : lost && phase === 'crashed'
           ? 'Wait for next round'
           : `₹${formatCredits(panel.amount)}`;
-  const disabled = cashed || (lost && phase === 'crashed');
+  const disabled = !connected || cashed || (lost && phase === 'crashed');
 
   function clickAction() {
     if (disabled) return;
@@ -200,7 +199,7 @@ function BetPanel({ panel, phase, multiplier, onAction, play, syncedNow }) {
           disabled={disabled}
           onClick={clickAction}
         >
-          <span>{actionLabel}</span>
+          <span>{connected ? actionLabel : 'SYNCING…'}</span>
           <small>{actionDetail}</small>
         </button>
       </div>
@@ -311,24 +310,8 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const lastSyncedCredits = useRef(state.credits);
   const playedCountdown = useRef(-1);
   const serverOffsetRef = useRef(0);
-  const sharedConnectedRef = useRef(false);
-  const currentPhaseRef = useRef(state.phase);
-  const currentRoundRef = useRef(state.roundId);
-  const maxFlightMultRef = useRef(1);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
-
-  useEffect(() => {
-    sharedConnectedRef.current = sharedConnected;
-  }, [sharedConnected]);
-
-  useEffect(() => {
-    currentPhaseRef.current = state.phase;
-    currentRoundRef.current = state.roundId;
-    if (state.phase !== 'flying') {
-      maxFlightMultRef.current = 1;
-    }
-  }, [state.phase, state.roundId]);
 
   useEffect(() => {
     if (typeof walletCoins !== 'number') return;
@@ -356,54 +339,29 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     const socket = getSocket();
     if (!socket) return undefined;
 
-    const watch = () => socket.emit('aviator:watch');
-    const onConnect = () => watch();
-    const onState = (round) => {
-      if (!round || typeof round !== 'object') return;
-      const serverTs = typeof round.serverNow === 'number' ? round.serverNow : round.serverTime;
-      if (typeof serverTs === 'number') {
-        serverOffsetRef.current = serverTs - Date.now();
-      }
-      const now = Date.now() + serverOffsetRef.current;
-      setSyncedNow(now);
-      setSharedConnected(true);
-      setSharedPlayers(round.playersOnline || 0);
-
-      if (currentPhaseRef.current === 'crashed' && round.roundId === currentRoundRef.current && round.phase === 'flying') {
-        dispatch({ type: 'SYNC_SERVER', round });
-        return;
-      }
-
-      let normalizedRound = round;
-      if (round.phase === 'flying') {
-        const elapsed = Math.max(0, (now - (round.phaseStarted || now)) / 1000);
-        const clientMult = Math.round((Math.min(100, Math.exp(elapsed * 0.23)) + Number.EPSILON) * 100) / 100;
-        const cap = typeof round.crashPoint === 'number' ? round.crashPoint : 100;
-        const safeMult = Math.min(cap, Math.max(maxFlightMultRef.current, round.multiplier || 1, clientMult));
-        maxFlightMultRef.current = safeMult;
-        normalizedRound = { ...round, multiplier: safeMult };
-      } else if (round.phase === 'crashed') {
-        maxFlightMultRef.current = round.multiplier || maxFlightMultRef.current;
-      }
-
-      dispatch({ type: 'SYNC_SERVER', round: normalizedRound });
-    };
+    const watch = () => socket.emit('aviator:live:watch');
     const onDisconnect = () => setSharedConnected(false);
-    const onConnectError = () => setSharedConnected(false);
-
-    if (!socket.connected) socket.connect();
-    else watch();
-
-    socket.on('connect', onConnect);
-    socket.on('aviator:state', onState);
+    const onState = (round) => {
+      if (!round?.streamId || !Number.isFinite(round.serverNow)) return;
+      serverOffsetRef.current = round.serverNow - Date.now();
+      setSyncedNow(round.serverNow);
+      dispatch({ type: 'SYNC_SERVER', round });
+      setSharedPlayers(round.playersOnline || 0);
+      setSharedConnected(true);
+    };
+    socket.on('connect', watch);
+    socket.on('aviator:live:state', onState);
     socket.on('disconnect', onDisconnect);
-    socket.on('connect_error', onConnectError);
+    socket.on('connect_error', onDisconnect);
+    if (socket.connected) watch();
+    else socket.connect();
 
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('aviator:state', onState);
+      if (socket.connected) socket.emit('aviator:live:leave');
+      socket.off('connect', watch);
+      socket.off('aviator:live:state', onState);
       socket.off('disconnect', onDisconnect);
-      socket.off('connect_error', onConnectError);
+      socket.off('connect_error', onDisconnect);
     };
   }, []);
 
@@ -416,7 +374,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
         lastTick = perfNow;
         const now = Date.now() + serverOffsetRef.current;
         setSyncedNow(now);
-        dispatch({ type: 'TICK', now, serverManaged: sharedConnectedRef.current });
+
       }
       rafId = window.requestAnimationFrame(loop);
     };
@@ -480,7 +438,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     else window.location.assign('/');
   }
 
-  const recent = state.history.length ? state.history.map((i) => i.mult) : sharedConnected ? [] : DEMO_MULTIPLIERS;
+  const recent = state.history.map((i) => i.mult);
 
   return (
     <div className="av-root">
@@ -519,10 +477,10 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
               </div>
               <button type="button" className="av-history-toggle" onClick={() => setHistOpen(true)} aria-label="See round history">◴ <span>▼</span></button>
             </div>
-            <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} />
+            {sharedConnected ? <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} /> : <section className="av-arena av-plot"><div className="av-center-state av-ready-title" role="status">Connecting to live round…</div></section>}
             <div className="av-bet-grid">
               {state.bets.map((panel) => (
-                <BetPanel key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={dispatch} play={play} syncedNow={syncedNow} />
+                <BetPanel connected={sharedConnected} key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={dispatch} play={play} syncedNow={syncedNow} />
               ))}
             </div>
             <DemoBetList state={state} />
@@ -540,7 +498,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
                   <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>{m.toFixed(2)}x</span>
                 ))}
               </div>
-              <p>{state.history.length ? 'Recent shared round outcomes' : sharedConnected ? 'Waiting for the first shared result' : 'Example practice multipliers'}</p>
+              <p>{state.history.length ? 'Recent shared round outcomes' : sharedConnected ? 'Waiting for the first shared result' : 'Connecting to shared rounds'}</p>
             </div>
             <div className="av-aside-card">
               <div className="av-aside-heading">✦ SESSION STATS</div>

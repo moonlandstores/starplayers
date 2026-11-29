@@ -43,6 +43,8 @@ function sampleAviatorCrashPoint() {
 }
 
 function attachAviatorSocket(io) {
+  const streamId = crypto.randomUUID();
+  const room = "aviator:live:v2";
   const startTs = now();
   let roundId = 1;
   let phase = 'waiting';
@@ -64,7 +66,8 @@ function attachAviatorSocket(io) {
       phase,
       roundId,
       multiplier: currentMultiplier(ts),
-      crashPoint,
+      streamId,
+      crashPoint: phase === "crashed" ? crashPoint : null,
       phaseStarted,
       phaseEnds,
       serverNow: ts,
@@ -75,10 +78,17 @@ function attachAviatorSocket(io) {
   }
 
   function broadcast(ts = now()) {
-    io.emit('aviator:state', snapshot(ts));
+    const round = snapshot(ts);
+    io.emit('aviator:state', round);
+    io.to(room).emit('aviator:live:state', round);
   }
 
   io.on('connection', (socket) => {
+    socket.on('aviator:live:watch', () => {
+      socket.join(room);
+      socket.emit('aviator:live:state', snapshot());
+    });
+    socket.on('aviator:live:leave', () => socket.leave(room));
     socket.on('aviator:watch', () => {
       socket.emit('aviator:state', snapshot(now()));
     });
@@ -95,6 +105,8 @@ function attachAviatorSocket(io) {
         crashPoint = sampleAviatorCrashPoint();
         multiplier = 1;
         broadcast(ts);
+      } else {
+        io.to(room).emit('aviator:live:state', snapshot(ts));
       }
       return;
     }
@@ -110,6 +122,8 @@ function attachAviatorSocket(io) {
         multiplier = crashPoint;
         history = [{ id: roundId, mult: crashPoint }, ...history].slice(0, 25);
         broadcast(ts);
+      } else {
+        io.to(room).emit('aviator:live:state', snapshot(ts));
       }
       return;
     }
@@ -469,7 +483,7 @@ function createApp({
         password.length < minPasswordLength ||
         password.length > 128
       ) {
-        throw fail(400, `Invalid link or password. Use ${minPasswordLength}–128 characters.`);
+        throw fail(400, `Invalid link or password. Use ${minPasswordLength}â€“128 characters.`);
       }
       const digest = await passwordHash(password);
       await store.tx(async (t) => {
