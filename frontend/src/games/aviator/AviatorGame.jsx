@@ -27,7 +27,33 @@ function SoundIcon({ muted = false }) {
   );
 }
 
+function desktopRayPath(seconds) {
+  const step = Math.PI / 10;
+  const offset = seconds * Math.PI / 15;
+  const edge = (angle) => {
+    const x = 86 + 1000 * Math.cos(angle);
+    const y = 357 + 1000 * Math.sin(angle);
+    return x.toFixed(2) + ' ' + y.toFixed(2);
+  };
+  const wedges = [];
+  for (let i = 0; i < 20; i++) {
+    const start = offset + i * step;
+    wedges.push('M86 357 L' + edge(start) + ' L' + edge(start + step / 2) + ' Z');
+  }
+  return wedges.join(' ');
+}
+
 function FlightStage({ state, timeLeft, syncedNow }) {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
+  );
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 761px)');
+    const update = () => setDesktop(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
@@ -44,7 +70,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
       <div className="av-arena-heading">
-        <span className="av-fun-badge">PRACTICE MODE</span>
+        <span className="av-fun-badge">LIVE MODE</span>
         <span className="av-demo-chip">₹ BALANCE SYNCED</span>
       </div>
       <div className="av-plot">
@@ -55,14 +81,10 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
           </defs>
-          {flying && (
-            <g className="av-desktop-rays" display="none">
+          {desktop && flying && (
+            <g aria-hidden="true">
               <rect width="900" height="410" fill="#080e14" />
-              <g transform={`translate(86 357) rotate(${(elapsed * 12) % 360})`} fill="#142029">
-                {Array.from({ length: 20 }, (_, index) => (
-                  <path key={index} transform={`rotate(${index * 18})`} d="M0 0 L1000 0 L988 156 Z" />
-                ))}
-              </g>
+              <path d={desktopRayPath(elapsed)} fill="#142029" />
             </g>
           )}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
