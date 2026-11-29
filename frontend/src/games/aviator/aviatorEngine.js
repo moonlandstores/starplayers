@@ -157,12 +157,20 @@ export function aviatorReducer(state, action) {
             ? round.crashPoint
             : state.crashPoint;
 
+      const sameFlyingRound = state.phase === 'flying' && round.phase === 'flying' && round.roundId === state.roundId;
+      const nextMultiplier =
+        round.phase === 'waiting'
+          ? 1
+          : sameFlyingRound
+            ? Math.max(state.multiplier || 1, round.multiplier || 1)
+            : round.multiplier;
+
       return {
         ...state,
         phase: round.phase,
         roundId: round.roundId,
-        multiplier: round.multiplier,
-        phaseStarted: round.phaseStarted,
+        multiplier: nextMultiplier,
+        phaseStarted: sameFlyingRound && state.phaseStarted ? state.phaseStarted : round.phaseStarted,
         phaseEnds: round.phaseEnds,
         clock: round.serverNow || round.serverTime || now,
         crashPoint: nextCrashPoint,
@@ -196,7 +204,8 @@ export function aviatorReducer(state, action) {
       }
       if (state.phase === 'flying') {
         const elapsed = Math.max(0, (now - state.phaseStarted) / 1000);
-        const nextMult = curve(elapsed);
+        const rawMult = curve(elapsed);
+        const nextMult = Math.max(state.multiplier || 1, rawMult);
         let result = state;
         for (const bet of state.bets) {
           if (

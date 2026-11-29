@@ -307,12 +307,19 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const playedCountdown = useRef(-1);
   const serverOffsetRef = useRef(0);
   const sharedConnectedRef = useRef(false);
+  const maxFlightMultRef = useRef(1);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
 
   useEffect(() => {
     sharedConnectedRef.current = sharedConnected;
   }, [sharedConnected]);
+
+  useEffect(() => {
+    if (state.phase !== 'flying') {
+      maxFlightMultRef.current = 1;
+    }
+  }, [state.phase]);
 
   useEffect(() => {
     if (typeof walletCoins !== 'number') return;
@@ -346,12 +353,27 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
       if (!round || typeof round !== 'object') return;
       const serverTs = typeof round.serverNow === 'number' ? round.serverNow : round.serverTime;
       if (typeof serverTs === 'number') {
-        serverOffsetRef.current = serverTs - Date.now();
+        const nextOffset = serverTs - Date.now();
+        if (Math.abs(nextOffset - serverOffsetRef.current) > 250 || serverOffsetRef.current === 0) {
+          serverOffsetRef.current = nextOffset;
+        }
       }
-      setSyncedNow(Date.now() + serverOffsetRef.current);
+      const now = Date.now() + serverOffsetRef.current;
+      setSyncedNow(now);
       setSharedConnected(true);
       setSharedPlayers(round.playersOnline || 0);
-      dispatch({ type: 'SYNC_SERVER', round });
+
+      let normalizedRound = round;
+      if (round.phase === 'flying') {
+        const elapsed = Math.max(0, (now - (round.phaseStarted || now)) / 1000);
+        const clientMult = Math.round((Math.min(100, Math.exp(elapsed * 0.23)) + Number.EPSILON) * 100) / 100;
+        const cap = typeof round.crashPoint === 'number' ? round.crashPoint : 100;
+        const safeMult = Math.min(cap, Math.max(maxFlightMultRef.current, round.multiplier || 1, clientMult));
+        maxFlightMultRef.current = safeMult;
+        normalizedRound = { ...round, multiplier: safeMult };
+      }
+
+      dispatch({ type: 'SYNC_SERVER', round: normalizedRound });
     };
     const onDisconnect = () => setSharedConnected(false);
     const onConnectError = () => setSharedConnected(false);
