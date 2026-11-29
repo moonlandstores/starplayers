@@ -32,9 +32,14 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
-  const x = flying ? Math.min(840, 87 + elapsed * 71) : 87;
-  const y = flying ? Math.max(58, 356 - Math.log(Math.max(1, state.multiplier)) * 145) : 356;
-  const path = `M 86 357 C ${Math.round(x * 0.49)} 354, ${Math.max(130, x - 145)} ${Math.min(340, y + 84)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
+  const multProgress = Math.min(1, Math.log10(Math.max(1, state.multiplier)) / 2);
+  const x = flying ? Math.min(820, 87 + elapsed * 58) : 87;
+  const y = flying ? Math.max(54, 348 - multProgress * 275 - Math.min(45, elapsed * 6)) : 356;
+  const cp1x = 87 + (x - 87) * 0.45;
+  const cp1y = 354;
+  const cp2x = 87 + (x - 87) * 0.78;
+  const cp2y = Math.min(345, y + (356 - y) * 0.25);
+  const path = `M 86 357 C ${cp1x.toFixed(1)} ${cp1y}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
   const area = `${path} L ${x.toFixed(1)} 358 L 86 358 Z`;
 
   return (
