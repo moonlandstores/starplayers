@@ -1,16 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
-import FriendsLudo from './FriendsLudo';
-import BoardLive from '../shared/BoardLive.jsx';
-import {computerName} from '../shared/playWithBots.js';
+import { lobbyStatus, socketCommand } from '../shared/playOnline.js';
+import { computerName, seatLabel } from '../shared/playWithBots.js';
 import { ludoSound } from './ludoSound';
 import {
-  COLORS_BY_COUNT, createPawns, legalPawns, projectedMove, completeMove,
-  nextColor, isWinner, chooseBotPawn, demoPayout, fairRoll,
+  COLORS_BY_COUNT,
+  createPawns,
+  legalPawns,
+  projectedMove,
+  completeMove,
+  nextColor,
+  isWinner,
+  chooseBotPawn,
+  demoPayout,
+  fairRoll,
 } from './ludoEngine';
 import './Ludo.css';
-import {readPractice,writePractice} from '../../practice.js';
-import {usePracticeFee} from '../../usePracticeFee.js';
+import { readPractice, writePractice } from '../../practice.js';
+import { usePracticeFee } from '../../usePracticeFee.js';
 
 const img = '/images/LudoImages';
 
@@ -22,38 +30,73 @@ function getStoredUser() {
   }
 }
 
-function syncStoredCoins(coins) { writePractice(coins,'ludo'); }
+function syncStoredCoins(coins) {
+  writePractice(coins, 'ludo');
+}
+
+function getInitialRoomCode() {
+  try {
+    const raw = new URLSearchParams(location.search).get('room') || '';
+    return raw.trim().toUpperCase().slice(0, 12);
+  } catch {
+    return '';
+  }
+}
 
 const initialGame = {
-  stage: 'lobby', mode: 'bots', playerCount: 2, entryFee: 100,
-  wallet: getStoredUser().coins ?? 0, colors: [], players: [], pawns: [],
-  turnColor: null, phase: 'roll', pendingRoll: null, sixCount: 0,
-  movingPawnId: null, rollingColor: null, winnerColor: null,
-  status: '', meColor: null, waitingCount: 0,
+  stage: 'lobby',
+  mode: 'bots',
+  playerCount: 2,
+  entryFee: 100,
+  wallet: getStoredUser().coins ?? 0,
+  colors: [],
+  players: [],
+  pawns: [],
+  turnColor: null,
+  phase: 'roll',
+  pendingRoll: null,
+  sixCount: 0,
+  movingPawnId: null,
+  rollingColor: null,
+  winnerColor: null,
+  status: '',
+  meColor: null,
+  waitingCount: 0,
+  roomCode: '',
+  revision: 0,
 };
 
-function getOnlineUrl() {
+function getSocketUrl() {
   if (typeof window === 'undefined') return '';
-  if (window.LUDO_WS_URL) return window.LUDO_WS_URL;
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
-    return `ws://${location.hostname}:5002`;
-  return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ludo-ws`;
+  if (window.LUDO_SOCKET_URL) return window.LUDO_SOCKET_URL;
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    return `http://${location.hostname}:5001`;
+  }
+  return location.origin;
 }
 
 function displayName(color, mode, playerName) {
-  if (mode === 'bots') return color === 'blue' ? (playerName || 'You') : computerName(({red:2,green:3,yellow:4})[color]||2);
+  if (mode === 'bots') {
+    return color === 'blue'
+      ? playerName || 'You'
+      : computerName({ red: 2, green: 3, yellow: 4 }[color] || 2);
+  }
   return `Player ${color[0].toUpperCase() + color.slice(1)}`;
 }
 
 function safeSound(key) {
-  try { ludoSound[key]?.(); } catch { /* Audio is optional on restricted browsers */ }
+  try {
+    ludoSound[key]?.();
+  } catch {
+    /* Audio is optional on restricted browsers */
+  }
 }
 
 export default function LudoGame({ onExit }) {
   const storedUser = getStoredUser();
-  const [mode, setMode] = useState('online');
-  const [liveMode,setLiveMode]=useState(null);
-  const [friends, setFriends] = useState(() => new URLSearchParams(location.search).has('room'));
+  const initialRoom = getInitialRoomCode();
+  const [mode, setMode] = useState(initialRoom ? 'friends' : 'online');
+  const [roomCode, setRoomCode] = useState(initialRoom);
   const [count, setCount] = useState(2);
   const [entryFee, setEntryFee] = useState(100);
   const feeConfig = usePracticeFee('ludo', count);
@@ -61,22 +104,29 @@ export default function LudoGame({ onExit }) {
   const startGuard = useRef(false);
   const [name, setName] = useState(storedUser.username || 'Player');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [liveLobby, setLiveLobby] = useState({ online: 0, friends: [], invites: [] });
   const [game, setGame] = useState(() => ({
     ...initialGame,
     wallet: storedUser.coins ?? 0,
+    roomCode: initialRoom,
   }));
+
   const gameRef = useRef(game);
   const timers = useRef(new Set());
-  const websocket = useRef(null);
+  const socketRef = useRef(null);
   const generation = useRef(0);
   const movingLock = useRef(false);
+  const liveLock = useRef(false);
 
-  /** Synchronous state snapshot prevents stale closures during dice/move timers. */
-  const updateGame = useCallback(updater => {
-    const value = typeof updater === 'function' ? updater(gameRef.current) : updater;
-    gameRef.current = value;
-    setGame(value);
-    return value;
+  const updateGame = useCallback((updater) => {
+    const prev = gameRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    gameRef.current = next;
+    setGame(next);
+    return next;
   }, []);
 
   const delay = useCallback((fn, ms) => {
@@ -88,54 +138,298 @@ export default function LudoGame({ onExit }) {
     return id;
   }, []);
 
+  const cleanupSocket = useCallback(() => {
+    if (socketRef.current) {
+      const s = socketRef.current;
+      socketRef.current = null;
+      s.removeAllListeners?.();
+      s.disconnect();
+    }
+    setSocketConnected(false);
+  }, []);
+
   const clearActions = useCallback(() => {
     generation.current += 1;
     for (const t of timers.current) clearTimeout(t);
     timers.current.clear();
     movingLock.current = false;
-    if (websocket.current) {
-      const socket = websocket.current;
-      websocket.current = null;
-      socket.onclose = null;
-      socket.onmessage = null;
-      socket.onerror = null;
-      socket.close();
-    }
+    liveLock.current = false;
+    setLiveBusy(false);
   }, []);
 
-  // Backend se latest wallet balance sync karo
+  const applyServerRoom = useCallback(
+    (room, fallbackMode) => {
+      if (!room) return;
+      const prev = gameRef.current;
+      const activeMode = room.mode || fallbackMode || prev.mode || 'online';
+      const nextStage =
+        room.stage === 'finished' || room.winner || room.winnerColor
+          ? 'finished'
+          : room.stage === 'waiting'
+            ? 'matching'
+            : room.stage === 'cancelled'
+              ? 'lobby'
+              : 'playing';
+
+      const players = Array.isArray(room.players)
+        ? room.players.map((p) => ({
+            ...p,
+            name: seatLabel(p) || p.name || displayName(p.color, activeMode, name),
+          }))
+        : prev.players;
+
+      const rollingColor = room.rollingColor || null;
+      const movingPawnId = room.movingPawnId || null;
+      const winnerColor = room.winnerColor || room.winner || null;
+
+      if (rollingColor && rollingColor !== prev.rollingColor) safeSound('dice');
+      if (movingPawnId && Array.isArray(room.pawns)) {
+        const nowPawn = room.pawns.find((p) => p.id === movingPawnId);
+        const beforePawn = prev.pawns?.find((p) => p.id === movingPawnId);
+        if (nowPawn && beforePawn && nowPawn.pos !== beforePawn.pos) safeSound('step');
+      }
+      if (winnerColor && winnerColor !== prev.winnerColor) safeSound('win');
+
+      if (room.code) setRoomCode(room.code);
+
+      updateGame((g) => ({
+        ...g,
+        mode: activeMode,
+        stage: nextStage,
+        roomCode: room.code || g.roomCode,
+        revision: room.revision ?? g.revision,
+        playerCount: room.count ?? room.playerCount ?? g.playerCount,
+        colors: room.colors ?? players.map((p) => p.color),
+        players,
+        pawns: room.pawns ?? g.pawns,
+        turnColor: room.turnColor ?? room.turn ?? g.turnColor,
+        phase: room.phase ?? g.phase,
+        pendingRoll: room.pendingRoll ?? room.dice ?? null,
+        rollingColor,
+        movingPawnId,
+        winnerColor,
+        meColor: room.meColor ?? g.meColor,
+        waitingCount: players.length || room.waitingCount || g.waitingCount,
+        status:
+          room.status ||
+          (nextStage === 'matching'
+            ? activeMode === 'friends'
+              ? `Room ${room.code || ''} — waiting for friends…`
+              : 'Finding live players…'
+            : g.status),
+      }));
+    },
+    [name, updateGame]
+  );
+
+  // Connect Socket.IO once for live online & friends modes
+  useEffect(() => {
+    if (mode !== 'online' && mode !== 'friends') {
+      cleanupSocket();
+      return;
+    }
+
+    let stopped = false;
+    let pollTimer;
+
+    const socket = io(getSocketUrl(), {
+      path: window.LUDO_SOCKET_PATH || '/socket.io',
+      transports: ['websocket', 'polling'],
+      withCredentials: true,
+      reconnection: true,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 4000,
+    });
+    socketRef.current = socket;
+
+    const refreshLobby = async () => {
+      try {
+        const status = await lobbyStatus('ludo');
+        if (stopped) return;
+        setLiveLobby({
+          online: status?.online ?? 0,
+          friends: Array.isArray(status?.friends) ? status.friends : [],
+          invites: Array.isArray(status?.invites) ? status.invites : [],
+        });
+        if (status?.room) {
+          applyServerRoom(status.room, mode);
+        }
+      } catch {
+        /* Ignore transient lobby poll error while socket is active */
+      } finally {
+        if (!stopped) {
+          pollTimer = setTimeout(refreshLobby, socket.connected ? 12000 : 3500);
+        }
+      }
+    };
+
+    socket.on('connect', () => {
+      if (stopped) return;
+      setError('');
+      socket.emit('board:watch', { game: 'ludo' }, (res) => {
+        if (stopped) return;
+        if (!res?.ok) {
+          setSocketConnected(false);
+          setError(res?.message || 'Could not join live Ludo.');
+        } else {
+          setSocketConnected(true);
+          setError('');
+          if (res.room) applyServerRoom(res.room, mode);
+        }
+      });
+      refreshLobby();
+    });
+
+    socket.on('connect_error', (err) => {
+      if (stopped) return;
+      setSocketConnected(false);
+      setError(
+        err?.message === 'Login required'
+          ? 'Sign in to play online.'
+          : 'Live connection interrupted. Reconnecting…'
+      );
+    });
+
+    socket.on('disconnect', () => {
+      if (!stopped) setSocketConnected(false);
+    });
+
+    socket.on('board:state', (payload) => {
+      if (stopped || payload?.game !== 'ludo') return;
+      setSocketConnected(true);
+      setLiveLobby((old) => ({
+        ...old,
+        online: payload.online ?? old.online,
+        friends: Array.isArray(payload.friends) ? payload.friends : old.friends,
+        invites: Array.isArray(payload.invites) ? payload.invites : old.invites,
+      }));
+      if (payload.room) {
+        applyServerRoom(payload.room, mode);
+      }
+    });
+
+    refreshLobby();
+
+    return () => {
+      stopped = true;
+      clearTimeout(pollTimer);
+      socket.removeAllListeners?.();
+      socket.disconnect();
+      if (socketRef.current === socket) socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [mode, applyServerRoom, cleanupSocket]);
+
+  // Wallet balance sync
   useEffect(() => {
     const localCoins = getStoredUser().coins;
-    if (typeof localCoins === 'number') updateGame(g => ({ ...g, wallet: localCoins }));
-    const sync=()=>updateGame(g=>({...g,wallet:readPractice()}));
-    window.addEventListener('wallet:updated',sync);return()=>window.removeEventListener('wallet:updated',sync);
+    if (typeof localCoins === 'number') {
+      updateGame((g) => ({ ...g, wallet: localCoins }));
+    }
+    const sync = () => updateGame((g) => ({ ...g, wallet: readPractice() }));
+    window.addEventListener('wallet:updated', sync);
+    return () => window.removeEventListener('wallet:updated', sync);
   }, [updateGame]);
 
-  useEffect(() => () => {
-    generation.current += 1;
-    for (const t of timers.current) clearTimeout(t);
-    timers.current.clear();
-    websocket.current?.close();
-  }, []);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+      for (const t of timers.current) clearTimeout(t);
+      timers.current.clear();
+      cleanupSocket();
+    },
+    [cleanupSocket]
+  );
 
-  const exitGame = useCallback(() => {
+  const runBoardCmd = useCallback(
+    async (actionName, body = {}, msg = '') => {
+      if (liveLock.current) return null;
+      liveLock.current = true;
+      setLiveBusy(true);
+      setError('');
+      setNotice('');
+      try {
+        const res = await socketCommand(socketRef.current, 'ludo', actionName, body);
+        if (res?.room) applyServerRoom(res.room, mode);
+        if (typeof res?.online === 'number') {
+          setLiveLobby((old) => ({ ...old, online: res.online }));
+        }
+        if (msg) setNotice(msg);
+        return res;
+      } catch (e) {
+        setError(e?.message || 'Live command failed.');
+        return null;
+      } finally {
+        liveLock.current = false;
+        setLiveBusy(false);
+      }
+    },
+    [applyServerRoom, mode]
+  );
+
+  const exitGame = useCallback(async () => {
+    const g = gameRef.current;
+    if ((g.mode === 'online' || g.mode === 'friends') && g.roomCode && g.stage !== 'lobby') {
+      try {
+        await socketCommand(socketRef.current, 'ludo', 'leave', {
+          code: g.roomCode,
+          revision: g.revision,
+        });
+      } catch {
+        /* Safe exit even if already closed */
+      }
+    }
+    clearActions();
+    cleanupSocket();
+    setError('');
+    setNotice('');
+    updateGame((prev) => ({ ...initialGame, wallet: prev.wallet, roomCode }));
+    if (typeof onExit === 'function') onExit();
+  }, [clearActions, cleanupSocket, onExit, roomCode, updateGame]);
+
+  const cancelLive = useCallback(async () => {
+    const g = gameRef.current;
+    if (g.roomCode) {
+      await runBoardCmd('leave', { code: g.roomCode, revision: g.revision });
+    }
     clearActions();
     setError('');
-    updateGame(g => ({ ...initialGame, wallet: g.wallet }));
-    if (typeof onExit === 'function') onExit();
-  }, [clearActions, onExit, updateGame]);
+    setNotice('');
+    updateGame((prev) => ({
+      ...initialGame,
+      stage: 'lobby',
+      mode: prev.mode,
+      wallet: prev.wallet,
+      roomCode: prev.roomCode,
+    }));
+  }, [clearActions, runBoardCmd, updateGame]);
 
   async function startLocal() {
-    if(startGuard.current)return;
-    let feePercent=0;
-    if(mode==='bots'&&entryFee>0){
-      startGuard.current=true;setStarting(true);
-      try{feePercent=await feeConfig.fresh();if(feePercent!==feeConfig.rate){setError('Fee updated. Review the new amount and start again.');return;}}catch(e){setError(e.message);return;}finally{startGuard.current=false;setStarting(false);}
+    if (startGuard.current) return;
+    let feePercent = 0;
+    if (mode === 'bots' && entryFee > 0) {
+      startGuard.current = true;
+      setStarting(true);
+      try {
+        feePercent = await feeConfig.fresh();
+        if (feePercent !== feeConfig.rate) {
+          setError('Fee updated. Review the new amount and start again.');
+          return;
+        }
+      } catch (e) {
+        setError(e.message);
+        return;
+      } finally {
+        startGuard.current = false;
+        setStarting(false);
+      }
     }
     safeSound('unlock');
     clearActions();
+    cleanupSocket();
     movingLock.current = false;
     setError('');
+    setNotice('');
 
     const currentWallet = readPractice();
     if (mode === 'bots' && currentWallet < entryFee) {
@@ -143,19 +437,21 @@ export default function LudoGame({ onExit }) {
       return;
     }
 
-    let nextWallet = currentWallet - (mode === 'bots' ? entryFee : 0);
-
+    const nextWallet = currentWallet - (mode === 'bots' ? entryFee : 0);
     syncStoredCoins(nextWallet);
 
     const colors = COLORS_BY_COUNT[count];
-    const players = colors.map(color => ({
+    const players = colors.map((color) => ({
       color,
       id: color,
-      name: mode==='bots'&&color!=='blue'?computerName(colors.filter(c=>c!=='blue').indexOf(color)+2):displayName(color, mode, name),
+      name:
+        mode === 'bots' && color !== 'blue'
+          ? computerName(colors.filter((c) => c !== 'blue').indexOf(color) + 2)
+          : displayName(color, mode, name),
       diceValue: 1,
     }));
 
-    updateGame(g => ({
+    updateGame((g) => ({
       ...initialGame,
       mode,
       stage: 'playing',
@@ -172,189 +468,199 @@ export default function LudoGame({ onExit }) {
     }));
   }
 
-  function receiveOnline(message) {
-    if (message.type === 'waiting') {
-      updateGame(g => ({ ...g, stage: 'matching', waitingCount: message.joined, status: 'Waiting for players to join…' }));
-      return;
-    }
-    if (message.type === 'started' || message.type === 'state') {
-      const data = message.game;
-      const prev = gameRef.current;
-      if (data.rollingColor && data.rollingColor !== prev.rollingColor)
-        safeSound('dice');
-      if (data.movingPawnId) {
-        const now = data.pawns?.find(p => p.id === data.movingPawnId);
-        const before = prev.pawns?.find(p => p.id === data.movingPawnId);
-        if (now && before && now.pos !== before.pos) safeSound('step');
-      }
-      if (data.winnerColor && data.winnerColor !== prev.winnerColor)
-        safeSound('win');
-      updateGame(g => ({
-        ...g, stage: data.winnerColor ? 'finished' : 'playing', mode: 'online',
-        playerCount: data.playerCount, colors: data.colors,
-        players: data.players, pawns: data.pawns,
-        turnColor: data.turnColor, phase: data.phase,
-        pendingRoll: data.pendingRoll,
-        rollingColor: data.rollingColor || null,
-        movingPawnId: data.movingPawnId || null,
-        winnerColor: data.winnerColor || null,
-        status: data.status,
-        meColor: message.meColor || g.meColor,
-      }));
-      return;
-    }
-    if (message.type === 'error') {
-      setError(message.message || 'We could not find a match. Try again.');
-      if (gameRef.current.stage === 'matching')
-        updateGame(g => ({ ...g, stage: 'lobby' }));
-      return;
-    }
-    if (message.type === 'opponentLeft') {
-      updateGame(g => ({ ...g, stage: 'finished', phase: 'finished',
-        status: 'A player disconnected. The match ended without a prize or penalty.' }));
-    }
-  }
-
-  function startOnline() {
+  async function startLiveMode(targetMode) {
     safeSound('unlock');
-    clearActions();
     setError('');
-    updateGame(g => ({ ...g, mode: 'online', stage: 'matching', playerCount: count,
-      waitingCount: 1, winnerColor: null, status: 'Waiting for other players…' }));
-    let ws;
-    try { ws = new WebSocket(getOnlineUrl()); }
-    catch { setError('Could not connect to the game server.'); return; }
-    websocket.current = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'join', count, name: name.trim().slice(0, 20) || 'Player' }));
-    ws.onmessage = event => {
-      try { receiveOnline(JSON.parse(event.data)); } catch { /* Ignore invalid messages */ }
-    };
-    ws.onerror = () => {
-      setError('Could not connect. Please try again.');
-    };
-    ws.onclose = () => {
-      if (websocket.current === ws && gameRef.current.stage === 'matching') {
-        updateGame(g => ({ ...g, stage: 'lobby' }));
-        setError('Online play is unavailable. You can still play on this device.');
-      }
-    };
+    setNotice('');
+    const cleanName = name.trim().slice(0, 20) || 'Player';
+    const cleanRoom = roomCode.trim().toUpperCase();
+
+    if (targetMode === 'friends' && cleanRoom) {
+      await runBoardCmd('join', { code: cleanRoom, name: cleanName });
+      return;
+    }
+
+    await runBoardCmd('create', {
+      mode: targetMode === 'friends' ? 'friends' : 'online',
+      count,
+      name: cleanName,
+    });
   }
 
   function advanceTurn(color, localStatus) {
-    updateGame(g => ({
-      ...g, turnColor: nextColor(g.colors, color),
-      phase: 'roll', pendingRoll: null, sixCount: 0,
-      rollingColor: null, movingPawnId: null,
-      status: localStatus || `${displayName(nextColor(g.colors, color), g.mode, name)}’s turn`,
-    }));
+    updateGame((g) => {
+      const next = nextColor(g.colors, color);
+      return {
+        ...g,
+        turnColor: next,
+        phase: 'roll',
+        pendingRoll: null,
+        sixCount: 0,
+        rollingColor: null,
+        movingPawnId: null,
+        status: localStatus || `${displayName(next, g.mode, name)}’s turn`,
+      };
+    });
   }
 
-  const rollDice = useCallback((color) => {
-    const g = gameRef.current;
-    if (g.stage !== 'playing' || g.turnColor !== color || g.phase !== 'roll') return;
-    movingLock.current = false;
-    if (g.mode === 'online') {
-      if (g.meColor !== color) return;
-      websocket.current?.send(JSON.stringify({ type: 'roll' }));
-      return;
-    }
-    const run = generation.current;
-    updateGame(old => ({ ...old, phase: 'rolling', rollingColor: color,
-      status: `${displayName(color, old.mode, name)} is rolling the dice…` }));
-    safeSound('dice');
-    delay(() => {
-      if (generation.current !== run) return;
-      const dice = fairRoll();
-      const current = gameRef.current;
-      if (current.turnColor !== color || current.phase !== 'rolling') return;
-      const consecutive = dice === 6 ? current.sixCount + 1 : 0;
-      const triple = consecutive === 3;
-      const legal = triple ? [] : legalPawns(current.pawns, color, dice);
-      if (dice === 6 && !triple) safeSound('six');
-      updateGame(old => ({
-        ...old, players: old.players.map(p => p.color === color ? { ...p, diceValue: dice } : p),
-        rollingColor: null, pendingRoll: legal.length ? dice : null,
-        phase: legal.length ? 'select' : 'no-move',
-        sixCount: triple ? 0 : consecutive,
-        status: triple ? 'Three sixes in a row. This turn is over.' :
-          legal.length ? `Rolled ${dice}. Choose a piece for ${displayName(color, old.mode, name)}.` :
-          `Rolled ${dice}. No moves available.`,
-      }));
-      if (!legal.length) delay(() => {
-        if (generation.current === run && gameRef.current.phase === 'no-move')
-          advanceTurn(color);
-      }, 650);
-    }, 560);
-  }, [delay, name, updateGame]);
-
-  const movePawn = useCallback(async (pawn) => {
-    const g = gameRef.current;
-    if (!pawn || g.stage !== 'playing' || g.phase !== 'select' || movingLock.current ||
-      g.turnColor !== pawn.color) return;
-    if (g.mode === 'online') {
-      if (g.meColor !== pawn.color || !legalPawns(g.pawns, pawn.color, g.pendingRoll).some(p => p.id === pawn.id)) return;
-      websocket.current?.send(JSON.stringify({ type: 'move', pawnId: pawn.id }));
-      return;
-    }
-    const move = projectedMove(g.pawns, pawn.id, g.pendingRoll);
-    if (!move) return;
-    movingLock.current = true;
-    const run = generation.current;
-    const usedDice = g.pendingRoll;
-
-    try {
-      updateGame(old => ({ ...old, phase: 'moving', pendingRoll: null,
-        movingPawnId: pawn.id, status: `${displayName(pawn.color, old.mode, name)} is moving a piece…` }));
-      const stepPositions = move.from === -1 ? [0] :
-        Array.from({ length: move.to - move.from }, (_, i) => move.from + i + 1);
-      for (const nextPos of stepPositions) {
-        await new Promise(resolve => delay(resolve, 260));
-        if (generation.current !== run) return;
-        updateGame(old => ({ ...old,
-          pawns: old.pawns.map(p => p.id === move.pawnId ? { ...p, pos: nextPos } : p),
-          movingPawnId: move.pawnId,
-        }));
-        safeSound('step');
-        if (move.safe && nextPos === move.to) safeSound('safe');
-      }
-      await new Promise(resolve => delay(resolve, 260));
-      if (generation.current !== run) return;
-      const current = gameRef.current;
-      const updated = completeMove(current.pawns, move);
-      if (move.capturedIds.length) safeSound('kill');
-      const won = isWinner(updated, pawn.color);
-      const keepTurn = usedDice === 6 || move.capturedIds.length > 0 || move.reachedHome;
-
-      if (won) {
-        safeSound('win');
-        const winPrize = current.mode === 'bots' && pawn.color === 'blue'
-          ? demoPayout(current.entryFee, current.playerCount, current.feePercent ?? 10).prize
-          : 0;
-        let updatedWallet = readPractice() + winPrize;
-
-        if (winPrize > 0) {
-          syncStoredCoins(updatedWallet);
-        }
-
-        updateGame(old => ({
-          ...old, pawns: updated, movingPawnId: null,
-          stage: 'finished', phase: 'finished', winnerColor: pawn.color,
-          wallet: updatedWallet,
-          status: `${displayName(pawn.color, old.mode, name)} wins!`,
-        }));
-      } else {
-        updateGame(old => ({
-          ...old, pawns: updated, movingPawnId: null,
-          phase: 'roll', turnColor: keepTurn ? pawn.color : nextColor(old.colors, pawn.color),
-          sixCount: keepTurn ? old.sixCount : 0,
-          status: keepTurn ? `${displayName(pawn.color, old.mode, name)} gets another turn!` :
-            `${displayName(nextColor(old.colors, pawn.color), old.mode, name)}’s turn`,
-        }));
-      }
-    } finally {
+  const rollDice = useCallback(
+    async (color) => {
+      const g = gameRef.current;
+      if (g.stage !== 'playing' || g.turnColor !== color || g.phase !== 'roll') return;
       movingLock.current = false;
-    }
-  }, [delay, name, updateGame]);
+
+      if (g.mode === 'online' || g.mode === 'friends') {
+        if (g.meColor && g.meColor !== color) return;
+        await runBoardCmd('roll', { code: g.roomCode, revision: g.revision, color });
+        return;
+      }
+
+      const run = generation.current;
+      updateGame((old) => ({
+        ...old,
+        phase: 'rolling',
+        rollingColor: color,
+        status: `${displayName(color, old.mode, name)} is rolling the dice…`,
+      }));
+      safeSound('dice');
+      delay(() => {
+        if (generation.current !== run) return;
+        const dice = fairRoll();
+        const current = gameRef.current;
+        if (current.turnColor !== color || current.phase !== 'rolling') return;
+        const consecutive = dice === 6 ? current.sixCount + 1 : 0;
+        const triple = consecutive === 3;
+        const legal = triple ? [] : legalPawns(current.pawns, color, dice);
+        if (dice === 6 && !triple) safeSound('six');
+        updateGame((old) => ({
+          ...old,
+          players: old.players.map((p) => (p.color === color ? { ...p, diceValue: dice } : p)),
+          rollingColor: null,
+          pendingRoll: legal.length ? dice : null,
+          phase: legal.length ? 'select' : 'no-move',
+          sixCount: triple ? 0 : consecutive,
+          status: triple
+            ? 'Three sixes in a row. This turn is over.'
+            : legal.length
+              ? `Rolled ${dice}. Choose a piece for ${displayName(color, old.mode, name)}.`
+              : `Rolled ${dice}. No moves available.`,
+        }));
+        if (!legal.length) {
+          delay(() => {
+            if (generation.current === run && gameRef.current.phase === 'no-move') {
+              advanceTurn(color);
+            }
+          }, 650);
+        }
+      }, 560);
+    },
+    [delay, name, runBoardCmd, updateGame]
+  );
+
+  const movePawn = useCallback(
+    async (pawn) => {
+      const g = gameRef.current;
+      if (
+        !pawn ||
+        g.stage !== 'playing' ||
+        g.phase !== 'select' ||
+        movingLock.current ||
+        g.turnColor !== pawn.color
+      )
+        return;
+
+      if (g.mode === 'online' || g.mode === 'friends') {
+        if (
+          (g.meColor && g.meColor !== pawn.color) ||
+          !legalPawns(g.pawns, pawn.color, g.pendingRoll).some((p) => p.id === pawn.id)
+        )
+          return;
+        await runBoardCmd('move', {
+          code: g.roomCode,
+          revision: g.revision,
+          pawnId: pawn.id,
+        });
+        return;
+      }
+
+      const move = projectedMove(g.pawns, pawn.id, g.pendingRoll);
+      if (!move) return;
+      movingLock.current = true;
+      const run = generation.current;
+      const usedDice = g.pendingRoll;
+
+      try {
+        updateGame((old) => ({
+          ...old,
+          phase: 'moving',
+          pendingRoll: null,
+          movingPawnId: pawn.id,
+          status: `${displayName(pawn.color, old.mode, name)} is moving a piece…`,
+        }));
+        const stepPositions =
+          move.from === -1
+            ? [0]
+            : Array.from({ length: move.to - move.from }, (_, i) => move.from + i + 1);
+        for (const nextPos of stepPositions) {
+          await new Promise((resolve) => delay(resolve, 260));
+          if (generation.current !== run) return;
+          updateGame((old) => ({
+            ...old,
+            pawns: old.pawns.map((p) => (p.id === move.pawnId ? { ...p, pos: nextPos } : p)),
+            movingPawnId: move.pawnId,
+          }));
+          safeSound('step');
+          if (move.safe && nextPos === move.to) safeSound('safe');
+        }
+        await new Promise((resolve) => delay(resolve, 260));
+        if (generation.current !== run) return;
+        const current = gameRef.current;
+        const updated = completeMove(current.pawns, move);
+        if (move.capturedIds.length) safeSound('kill');
+        const won = isWinner(updated, pawn.color);
+        const keepTurn = usedDice === 6 || move.capturedIds.length > 0 || move.reachedHome;
+
+        if (won) {
+          safeSound('win');
+          const winPrize =
+            current.mode === 'bots' && pawn.color === 'blue'
+              ? demoPayout(current.entryFee, current.playerCount, current.feePercent ?? 10).prize
+              : 0;
+          const updatedWallet = readPractice() + winPrize;
+
+          if (winPrize > 0) {
+            syncStoredCoins(updatedWallet);
+          }
+
+          updateGame((old) => ({
+            ...old,
+            pawns: updated,
+            movingPawnId: null,
+            stage: 'finished',
+            phase: 'finished',
+            winnerColor: pawn.color,
+            wallet: updatedWallet,
+            status: `${displayName(pawn.color, old.mode, name)} wins!`,
+          }));
+        } else {
+          updateGame((old) => ({
+            ...old,
+            pawns: updated,
+            movingPawnId: null,
+            phase: 'roll',
+            turnColor: keepTurn ? pawn.color : nextColor(old.colors, pawn.color),
+            sixCount: keepTurn ? old.sixCount : 0,
+            status: keepTurn
+              ? `${displayName(pawn.color, old.mode, name)} gets another turn!`
+              : `${displayName(nextColor(old.colors, pawn.color), old.mode, name)}’s turn`,
+          }));
+        }
+      } finally {
+        movingLock.current = false;
+      }
+    },
+    [delay, name, runBoardCmd, updateGame]
+  );
 
   useEffect(() => {
     if (game.stage !== 'playing' || game.mode !== 'bots' || game.turnColor === 'blue') return;
@@ -368,76 +674,188 @@ export default function LudoGame({ onExit }) {
       const t = setTimeout(() => movePawn(selected), 500 + Math.floor(Math.random() * 420));
       return () => clearTimeout(t);
     }
-  }, [game.stage, game.mode, game.turnColor, game.phase, game.pawns, game.pendingRoll,
-    rollDice, movePawn]);
+  }, [
+    game.stage,
+    game.mode,
+    game.turnColor,
+    game.phase,
+    game.pawns,
+    game.pendingRoll,
+    rollDice,
+    movePawn,
+  ]);
 
-  if(liveMode)return <BoardLive game="ludo" count={count} mode={liveMode} onBack={()=>setLiveMode(null)}/>;
-  if (friends) return <FriendsLudo count={count} onBack={()=>setFriends(false)}/>;
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
+
   if (game.stage === 'lobby') {
     return (
       <div className="ludo-lobby">
         <section className="ludo-lobby-card">
           <h1 className="ludo-lobby-title">🎲 LUDO</h1>
-          <div className="ludo-small">Play-only balance • Fair game rules</div>{feeConfig.error&&<p role="status">{feeConfig.error}</p>}
+          <div className="ludo-small">
+            Play-only balance • Fair game rules
+            {(mode === 'online' || mode === 'friends') &&
+              ` • ${socketConnected ? 'Socket.IO Live' : 'Connecting…'} (${liveLobby.online} online)`}
+          </div>
+          {feeConfig.error && <p role="status">{feeConfig.error}</p>}
+          {notice && <p role="status">{notice}</p>}
+
           <div className="ludo-group-label">Kitne players?</div>
           <div className="ludo-segmented">
-            {[2, 3, 4].map(n => (
-              <button key={n} className="ludo-option" aria-pressed={count === n}
-                onClick={() => setCount(n)}>{n} Players</button>
+            {[2, 3, 4].map((n) => (
+              <button
+                key={n}
+                className="ludo-option"
+                aria-pressed={count === n}
+                onClick={() => setCount(n)}
+              >
+                {n} Players
+              </button>
             ))}
           </div>
+
           <div className="ludo-group-label">Choose how to play</div>
           <div className="ludo-mode-options">
             {[
-              ['online', 'Play Online', '15s matchmaking · CPU fallback'],
+              ['online', 'Play Online', 'Live Socket.IO match · CPU fallback'],
               ['bots', 'Bots', 'Computer rivals'],
               ['pass', 'Local Friends', 'Share one device'],
-              ['friends', 'Online Friends', 'Private room on separate devices'],
+              ['friends', 'Online Friends', 'Live private room via Socket.IO'],
             ].map(([value, label, subtitle]) => (
-              <button className="ludo-option" key={value} aria-pressed={mode === value}
-                onClick={() => setMode(value)}>{label}<small>{subtitle}</small></button>
+              <button
+                className="ludo-option"
+                key={value}
+                aria-pressed={mode === value}
+                onClick={() => {
+                  setMode(value);
+                  setError('');
+                  setNotice('');
+                }}
+              >
+                {label}
+                <small>{subtitle}</small>
+              </button>
             ))}
           </div>
-          {mode === 'online' && (
+
+          {(mode === 'online' || mode === 'friends') && (
             <label className="ludo-group-label" style={{ display: 'block' }}>
               Your display name
-              <input value={name} maxLength={20} onChange={e => setName(e.target.value)}
+              <input
+                value={name}
+                maxLength={20}
+                onChange={(e) => setName(e.target.value)}
                 style={{
-                  display: 'block', width: '100%', padding: 10, marginTop: 7, borderRadius: 8,
-                  border: '1px solid #7285ad', background: '#18233b', color: 'white'
-                }} />
+                  display: 'block',
+                  width: '100%',
+                  padding: 10,
+                  marginTop: 7,
+                  borderRadius: 8,
+                  border: '1px solid #7285ad',
+                  background: '#18233b',
+                  color: 'white',
+                }}
+              />
             </label>
           )}
+
+          {mode === 'friends' && (
+            <label className="ludo-group-label" style={{ display: 'block' }}>
+              Room code (khali rakhein to naya room banega)
+              <input
+                value={roomCode}
+                maxLength={12}
+                placeholder="12-char room code"
+                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  padding: 10,
+                  marginTop: 7,
+                  borderRadius: 8,
+                  border: '1px solid #7285ad',
+                  background: '#18233b',
+                  color: 'white',
+                  textTransform: 'uppercase',
+                }}
+              />
+            </label>
+          )}
+
           {mode === 'bots' && (
             <>
               <div className="ludo-group-label">Entry amount (₹)</div>
               <div className="ludo-fees">
-                {[0, 10, 50, 100, 200, 500, 1000].map(n => (
-                  <button key={n} className="ludo-option" aria-pressed={entryFee === n}
-                    onClick={() => setEntryFee(n)}>{n===0?"FREE":`₹${n}`}</button>
+                {[0, 10, 50, 100, 200, 500, 1000].map((n) => (
+                  <button
+                    key={n}
+                    className="ludo-option"
+                    aria-pressed={entryFee === n}
+                    onClick={() => setEntryFee(n)}
+                  >
+                    {n === 0 ? 'FREE' : `₹${n}`}
+                  </button>
                 ))}
               </div>
               <div className="ludo-payout">
-                <div>💰 Wallet balance: <strong>₹{game.wallet}</strong></div>
+                <div>
+                  💰 Wallet balance: <strong>₹{game.wallet}</strong>
+                </div>
                 <div>Total pot: ₹{payout.pot}</div>
-                <div>Practice fee ({entryFee===0?0:feeConfig.rate??"…"}%): ₹{entryFee===0||feeConfig.rate!=null?payout.fee:"…"}</div>
-                <div>Winner gets: <strong>₹{entryFee===0||feeConfig.rate!=null?payout.prize:"…"}</strong></div>
+                <div>
+                  Practice fee ({entryFee === 0 ? 0 : (feeConfig.rate ?? '…')}%): ₹
+                  {entryFee === 0 || feeConfig.rate != null ? payout.fee : '…'}
+                </div>
+                <div>
+                  Winner gets: <strong>₹{entryFee === 0 || feeConfig.rate != null ? payout.prize : '…'}</strong>
+                </div>
               </div>
             </>
           )}
-          {mode !== 'bots' && <div className="ludo-payout">
-            {mode === 'online'
-              ? 'Play online for free. After 15 seconds, computer players fill empty seats.'
-              : mode === 'friends' ? 'Share your room code to play Ludo with friends for free.' : 'Share one phone. Each player taps the dice on their turn.'}
-          </div>}
+
+          {mode !== 'bots' && (
+            <div className="ludo-payout">
+              {mode === 'online'
+                ? 'Socket.IO se live matchmaking start hoga; khali seats par 15s baad CPU fill ho sakte hain.'
+                : mode === 'friends'
+                  ? 'Room code share karein ya daalein—dono players Socket.IO se live room mein khelenge.'
+                  : 'Share one phone. Each player taps the dice on their turn.'}
+            </div>
+          )}
+
           {error && <p className="ludo-lobby-error">{error}</p>}
-          <button className="ludo-play-button" type="button"
-            disabled={starting||(mode==='bots'&&entryFee>0&&feeConfig.rate==null)} onClick={['friends','online'].includes(mode) ? ()=>setLiveMode(mode) : startLocal}>
-            {mode === 'friends' ? 'Create / Join Room' : mode === 'online' ? 'Open Online Lobby' : `Play ${count}-Player Ludo`}
+
+          <button
+            className="ludo-play-button"
+            type="button"
+            disabled={
+              starting ||
+              liveBusy ||
+              (mode === 'bots' && entryFee > 0 && feeConfig.rate == null) ||
+              ((mode === 'online' || mode === 'friends') && !socketConnected)
+            }
+            onClick={
+              mode === 'online' || mode === 'friends'
+                ? () => startLiveMode(mode)
+                : startLocal
+            }
+          >
+            {mode === 'friends'
+              ? roomCode.trim()
+                ? `Join Live Room (${roomCode.trim()})`
+                : 'Create Live Room'
+              : mode === 'online'
+                ? 'Play Live Online'
+                : `Play ${count}-Player Ludo`}
           </button>
+
           {typeof onExit === 'function' && (
-            <button className="ludo-back-button" type="button" onClick={exitGame} style={{ width: '100%' }}>
+            <button
+              className="ludo-back-button"
+              type="button"
+              onClick={exitGame}
+              style={{ width: '100%' }}
+            >
               ← Back to Lobby
             </button>
           )}
@@ -447,63 +865,149 @@ export default function LudoGame({ onExit }) {
   }
 
   if (game.stage === 'matching') {
-    return <div className="ludo-lobby"><div className="ludo-lobby-card">
-      <h2 style={{ color: '#ffe25f' }}>Finding Real Players...</h2>
-      <p>{game.waitingCount} / {game.playerCount} players connected</p>
-      <p className="ludo-small">Invite a friend to join from another browser profile or device. Only invited players take part.</p>
-      <button className="ludo-back-button" onClick={exitGame}>Cancel</button>
-      {error && <p className="ludo-lobby-error">{error}</p>}
-    </div></div>;
+    return (
+      <div className="ludo-lobby">
+        <div className="ludo-lobby-card">
+          <h2 style={{ color: '#ffe25f' }}>
+            {game.mode === 'friends' ? 'Live Friend Room…' : 'Finding Live Players…'}
+          </h2>
+          {game.roomCode && (
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8 }}>
+              <span className="ludo-small">
+                Room Code: <strong>{game.roomCode}</strong>
+              </span>
+              <button
+                type="button"
+                className="ludo-option"
+                onClick={() =>
+                  navigator.clipboard
+                    ?.writeText(game.roomCode)
+                    .then(() => setNotice('Room code copied.'))
+                    .catch(() => setNotice('Copy code: ' + game.roomCode))
+                }
+              >
+                Copy
+              </button>
+            </div>
+          )}
+          <p>
+            {game.waitingCount} / {game.playerCount} players connected
+          </p>
+          <p className="ludo-small">
+            {game.mode === 'friends'
+              ? 'Ye room code apne friend ko bhejein taaki woh Socket.IO se live join kar sake.'
+              : 'Live players ke connect hone ka intezar hai…'}
+          </p>
+          {notice && <p role="status">{notice}</p>}
+          <button className="ludo-back-button" disabled={liveBusy} onClick={cancelLive}>
+            Cancel
+          </button>
+          {error && <p className="ludo-lobby-error">{error}</p>}
+        </div>
+      </div>
+    );
   }
 
-  const isOnline = game.mode === 'online';
-  const manualTurnColor = isOnline ? game.meColor : game.mode === 'bots' ? 'blue' : game.turnColor;
-  const canRoll = game.stage === 'playing' && game.phase === 'roll' &&
+  const isLive = game.mode === 'online' || game.mode === 'friends';
+  const manualTurnColor = isLive
+    ? game.meColor || game.turnColor
+    : game.mode === 'bots'
+      ? 'blue'
+      : game.turnColor;
+  const canRoll =
+    game.stage === 'playing' &&
+    game.phase === 'roll' &&
+    !liveBusy &&
+    (!isLive || !game.meColor || game.meColor === game.turnColor) &&
     manualTurnColor === game.turnColor;
-  const movableIds = game.stage === 'playing' && game.phase === 'select' &&
+  const movableIds =
+    game.stage === 'playing' &&
+    game.phase === 'select' &&
+    !liveBusy &&
+    (!isLive || !game.meColor || game.meColor === game.turnColor) &&
     game.turnColor === manualTurnColor
-    ? legalPawns(game.pawns, game.turnColor, game.pendingRoll).map(p => p.id) : [];
-  const prize = game.mode === 'bots' ? demoPayout(game.entryFee, game.playerCount, game.feePercent ?? 10).prize : null;
-  const winnerName = game.players.find(p => p.color === game.winnerColor)?.name;
+      ? legalPawns(game.pawns, game.turnColor, game.pendingRoll).map((p) => p.id)
+      : [];
+  const prize =
+    game.mode === 'bots'
+      ? demoPayout(game.entryFee, game.playerCount, game.feePercent ?? 10).prize
+      : null;
+  const winnerName = game.players.find((p) => p.color === game.winnerColor)?.name;
 
   return (
     <>
       <LudoScreen
-        players={game.players} pawns={game.pawns} turn={game.turnColor}
-        rollingColor={game.rollingColor} canRoll={canRoll} canRollColor={manualTurnColor}
-        onRoll={rollDice} onPawnClick={movePawn} movableIds={movableIds}
-        movingPawnId={game.movingPawnId} winner={game.winnerColor}
-        onExit={exitGame} winAmount={prize}
+        players={game.players}
+        pawns={game.pawns}
+        turn={game.turnColor}
+        rollingColor={game.rollingColor}
+        canRoll={canRoll}
+        canRollColor={manualTurnColor}
+        onRoll={rollDice}
+        onPawnClick={movePawn}
+        movableIds={movableIds}
+        movingPawnId={game.movingPawnId}
+        winner={game.winnerColor}
+        onExit={exitGame}
+        winAmount={prize}
         balance={game.mode === 'bots' ? game.wallet : null}
         status={game.status}
-        modeLabel={isOnline ? 'Real Online' : game.mode === 'pass' ? 'Local Friends' : 'vs Bots'}
+        modeLabel={
+          game.mode === 'online'
+            ? 'Live Online'
+            : game.mode === 'friends'
+              ? game.roomCode
+                ? `Room ${game.roomCode}`
+                : 'Online Friends'
+              : game.mode === 'pass'
+                ? 'Local Friends'
+                : 'vs Bots'
+        }
       />
-      {game.stage === 'finished' && <div className="ludo-end-modal" role="dialog" aria-modal="true" aria-label="Match result">
-        {game.winnerColor && Array.from({ length: 24 }, (_, i) => (
-          <span key={i} aria-hidden="true" className="ludo-confetti" style={{
-            '--left': `${3 + ((i * 37) % 94)}%`,
-            '--delay': `${(i % 9) * -.31}s`,
-            '--dur': `${2.2 + (i % 4) * .36}s`,
-            '--drift': `${(i % 2 ? -1 : 1) * (10 + i % 23)}vw`,
-            '--color': ['#ffd347', '#28dc64', '#1aa3ff', '#ff4b4b'][i % 4],
-          }} />
-        ))}
-        <section className="ludo-end-card">
-          {game.winnerColor && <img className="ludo-victory-image"
-            src={`${img}/winner-${game.winnerColor}.png`}
-            alt={`${winnerName || game.winnerColor} winner crown`} draggable={false} />}
-          <h2>{game.winnerColor ? '🏆 WINNER!' : 'Match Finished'}</h2>
-          <p className="ludo-end-name">{winnerName || game.status}</p>
-          {game.mode === 'bots' && game.winnerColor && (
-            game.winnerColor === 'blue'
-              ? <p className="ludo-prize-pill">💰 +₹{prize}</p>
-              : <p className="ludo-end-sub">Your opponent won the prize. Play again!</p>
-          )}
-          {game.mode === 'online' && <p className="ludo-end-sub">Online match finished.</p>}
-          {game.mode === 'pass' && <p className="ludo-end-sub">Match with friends finished.</p>}
-          <button className="ludo-play-button" type="button" onClick={exitGame}>Play Again 🎲</button>
-        </section>
-      </div>}
+      {game.stage === 'finished' && (
+        <div className="ludo-end-modal" role="dialog" aria-modal="true" aria-label="Match result">
+          {game.winnerColor &&
+            Array.from({ length: 24 }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden="true"
+                className="ludo-confetti"
+                style={{
+                  '--left': `${3 + ((i * 37) % 94)}%`,
+                  '--delay': `${(i % 9) * -0.31}s`,
+                  '--dur': `${2.2 + (i % 4) * 0.36}s`,
+                  '--drift': `${(i % 2 ? -1 : 1) * (10 + (i % 23))}vw`,
+                  '--color': ['#ffd347', '#28dc64', '#1aa3ff', '#ff4b4b'][i % 4],
+                }}
+              />
+            ))}
+          <section className="ludo-end-card">
+            {game.winnerColor && (
+              <img
+                className="ludo-victory-image"
+                src={`${img}/winner-${game.winnerColor}.png`}
+                alt={`${winnerName || game.winnerColor} winner crown`}
+                draggable={false}
+              />
+            )}
+            <h2>{game.winnerColor ? '🏆 WINNER!' : 'Match Finished'}</h2>
+            <p className="ludo-end-name">{winnerName || game.status}</p>
+            {game.mode === 'bots' &&
+              game.winnerColor &&
+              (game.winnerColor === 'blue' ? (
+                <p className="ludo-prize-pill">💰 +₹{prize}</p>
+              ) : (
+                <p className="ludo-end-sub">Your opponent won the prize. Play again!</p>
+              ))}
+            {game.mode === 'online' && <p className="ludo-end-sub">Online match finished.</p>}
+            {game.mode === 'friends' && <p className="ludo-end-sub">Friend room match finished.</p>}
+            {game.mode === 'pass' && <p className="ludo-end-sub">Match with friends finished.</p>}
+            <button className="ludo-play-button" type="button" onClick={exitGame}>
+              Play Again 🎲
+            </button>
+          </section>
+        </div>
+      )}
     </>
   );
 }

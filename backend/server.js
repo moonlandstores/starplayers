@@ -1,145 +1,553 @@
 'use strict';
 require('dotenv').config();
 const express = require('express');
-const {adminRoutes,validId}=require('./practice-admin');
-const {createOwnerAuth,ownerPrincipal}=require('./owner-auth');
-const {createStaffSessions}=require('./staff-sessions');
+const { adminRoutes, validId } = require('./practice-admin');
+const { createOwnerAuth, ownerPrincipal } = require('./owner-auth');
+const { createStaffSessions } = require('./staff-sessions');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const scrypt = promisify(crypto.scrypt);
-const hash = v => crypto.createHash('sha256').update(v).digest('hex');
+
+const hash = (v) => crypto.createHash('sha256').update(v).digest('hex');
 const random = () => crypto.randomBytes(32).toString('base64url');
 const now = () => Date.now();
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const emailOf = v => typeof v === 'string' ? v.trim().toLowerCase() : '';
-const phoneOf = v => typeof v === 'string' ? v : '';
-const validPhone = v => typeof v==='string' && /^[0-9]{10}$/.test(v);
-const idOf = v => typeof v === 'string' ? v.trim().toUpperCase() : '';
-const validEmail = v => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const emailOf = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+const phoneOf = (v) => (typeof v === 'string' ? v : '');
+const validPhone = (v) => typeof v === 'string' && /^[0-9]{10}$/.test(v);
+const idOf = (v) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+const validEmail = (v) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const key = (kind, value) => `unique/${kind}_${hash(value)}`;
-const userPath = id => `players/${id}`;
-const sessionPath = token => `sessions/${hash(token)}`;
-const publicUser = u => ({ _id:u.id, username:u.id, name:u.name, email:u.email, phone:u.phone, mode:'practice' });
-async function passwordHash(password) { const salt = crypto.randomBytes(16).toString('hex'); return `${salt}:${(await scrypt(password,salt,64)).toString('hex')}`; }
-async function checkPassword(password, stored) { const [salt,h] = stored.split(':'); const got=await scrypt(password,salt,64); return crypto.timingSafeEqual(got,Buffer.from(h,'hex')); }
+const userPath = (id) => `players/${id}`;
+const sessionPath = (token) => `sessions/${hash(token)}`;
+const publicUser = (u) => ({
+  _id: u.id,
+  username: u.id,
+  name: u.name,
+  email: u.email,
+  phone: u.phone,
+  mode: 'practice',
+});
+
+async function passwordHash(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return `${salt}:${(await scrypt(password, salt, 64)).toString('hex')}`;
+}
+
+async function checkPassword(password, stored) {
+  const [salt, h] = stored.split(':');
+  const got = await scrypt(password, salt, 64);
+  return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
+}
+
 function firestoreStore() {
   const { initializeApp, cert, applicationDefault } = require('firebase-admin/app');
   const { getFirestore } = require('firebase-admin/firestore');
-  const credential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON ? cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)) : applicationDefault();
-  const db=getFirestore(initializeApp({credential}));
-  return { count:async (collection,{field,value})=>(await db.collection(collection).where(field,'==',value).count().get()).data().count, list:async (collection,{field,value,limit=100,sort}={})=>{let q=db.collection(collection);if(field)q=q.where(field,'==',value);if(sort)q=q.orderBy(sort,'desc');const snap=await q.limit(limit).get();return snap.docs.map(d=>({...d.data(),docId:d.id}));}, get: async p => (await db.doc(p).get()).data(), set: (p,v)=>db.doc(p).set(v), delete:p=>db.doc(p).delete(),
-    tx: fn=>db.runTransaction(t=>fn({get:async p=>(await t.get(db.doc(p))).data(), set:(p,v)=>t.set(db.doc(p),v), delete:p=>t.delete(db.doc(p))})) };
+  const credential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+    ? cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON))
+    : applicationDefault();
+  const db = getFirestore(initializeApp({ credential }));
+  return {
+    count: async (collection, { field, value }) =>
+      (await db.collection(collection).where(field, '==', value).count().get()).data().count,
+    list: async (collection, { field, value, limit = 100, sort } = {}) => {
+      let q = db.collection(collection);
+      if (field) q = q.where(field, '==', value);
+      if (sort) q = q.orderBy(sort, 'desc');
+      const snap = await q.limit(limit).get();
+      return snap.docs.map((d) => ({ ...d.data(), docId: d.id }));
+    },
+    get: async (p) => (await db.doc(p).get()).data(),
+    set: (p, v) => db.doc(p).set(v),
+    delete: (p) => db.doc(p).delete(),
+    tx: (fn) =>
+      db.runTransaction((t) =>
+        fn({
+          get: async (p) => (await t.get(db.doc(p))).data(),
+          set: (p, v) => t.set(db.doc(p), v),
+          delete: (p) => t.delete(db.doc(p)),
+        })
+      ),
+  };
 }
-async function sendMail({to,id,token,kind}, origin) {
-  const content = require('./account-email').accountEmail({id,token,kind},origin);
-  const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${process.env.RESEND_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({from:process.env.MAIL_FROM,to:[to],...content}),signal:AbortSignal.timeout(10000)});
-  if(!response.ok) throw new Error(`Mail provider rejected request (${response.status})`);
+
+async function sendMail({ to, id, token, kind }, origin) {
+  const content = require('./account-email').accountEmail({ id, token, kind }, origin);
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ from: process.env.MAIL_FROM, to: [to], ...content }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`Mail provider rejected request (${response.status})`);
 }
-function createApp({store, mail, origin='http://localhost:5173', secure=false, adminEmails=[], superadminPassword='', localReset=false, dist=path.resolve(__dirname,'../frontend/dist')} ) {
-  const minPasswordLength=localReset?6:12;
-  const app=express(); app.disable('x-powered-by'); if(secure) app.set('trust proxy',1);
-  const normalJson=express.json({limit:'16kb'}), bannerJson=express.json({limit:'950kb'});
-  app.use((req,res,next)=>(req.method==='POST'&&req.path==='/api/admin/banners'?bannerJson:normalJson)(req,res,next));
-  app.use((req,res,next)=>{res.set({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'}); if(req.path.startsWith('/api/')) {res.set('Cache-Control','no-store'); if(!['GET','HEAD','OPTIONS'].includes(req.method) && req.get('origin') && req.get('origin')!==origin) return res.status(403).json({message:'Origin rejected'});} next();});
-  const buckets=new Map();
-  function rate(limit,windowMs) {return (req,res,next)=>{const t=now(), k=`${req.path}:${req.path.startsWith("/api/board-live/")&&req.player?.id?req.player.id:req.ip}`; if(buckets.size>10000) for(const [k,v] of buckets) if(v.until<=t) buckets.delete(k); if(buckets.size>20000) return res.status(429).json({message:'Try again later'}); let b=buckets.get(k); if(!b||b.until<=t){b={count:0,until:t+windowMs};buckets.set(k,b);} if(++b.count>limit)return res.status(429).json({message:'Too many requests. Try later.'});next();};}
-  const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-  const cookieName='starplayers_session';
-  const cookieOptions={httpOnly:true,sameSite:'strict',secure,path:'/'};
-  function cookie(req){return (req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';}
-  async function auth(req,res,next){const token=cookie(req); if(!/^[A-Za-z0-9_-]{43}$/.test(token)) throw fail(401,'Login required'); const session=await store.get(sessionPath(token)); if(!session||session.expires<=now())throw fail(401,'Session expired'); const u=await store.get(userPath(session.id)); if(!u||u.version!==session.version||!u.password||u.suspended)throw fail(401,'Session expired'); req.player=u; req.sessionToken=token; next();}
-  const owner=createOwnerAuth(superadminPassword);
-  const ownerCookie='starplayers_owner';
-  const ownerOptions={...cookieOptions,path:'/api/admin'};
-  const ownerToken=req=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(ownerCookie+'='))?.slice(ownerCookie.length+1)||'';
-  const staff=createStaffSessions({store});
-  const staffCookie='starplayers_staff';
-  const staffToken=req=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(staffCookie+'='))?.slice(staffCookie.length+1)||'';
-  async function adminAuth(req,res,next){
-    if(owner.valid(ownerToken(req))){req.player=ownerPrincipal();return next();}
-    const u=await staff.resolve(staffToken(req));
-    if(!u)throw fail(401,'Admin sign-in required');
-    req.player=u;return next();
+
+function createApp({
+  store,
+  mail,
+  origin = 'http://localhost:5173',
+  secure = false,
+  adminEmails = [],
+  superadminPassword = '',
+  localReset = false,
+  dist = path.resolve(__dirname, '../frontend/dist'),
+}) {
+  const minPasswordLength = localReset ? 6 : 12;
+  const app = express();
+  app.disable('x-powered-by');
+  if (secure) app.set('trust proxy', 1);
+
+  const normalJson = express.json({ limit: '16kb' });
+  const bannerJson = express.json({ limit: '950kb' });
+  app.use((req, res, next) =>
+    (req.method === 'POST' && req.path === '/api/admin/banners' ? bannerJson : normalJson)(req, res, next)
+  );
+
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'X-Frame-Options': 'DENY',
+    });
+    if (req.path.startsWith('/api/')) {
+      res.set('Cache-Control', 'no-store');
+      if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+        req.get('origin') &&
+        req.get('origin') !== origin
+      ) {
+        return res.status(403).json({ message: 'Origin rejected' });
+      }
+    }
+    next();
+  });
+
+  const buckets = new Map();
+  function rate(limit, windowMs) {
+    return (req, res, next) => {
+      const t = now();
+      const k = `${req.path}:${
+        req.path.startsWith('/api/board-live/') && req.player?.id ? req.player.id : req.ip
+      }`;
+      if (buckets.size > 10000) {
+        for (const [bk, bv] of buckets) if (bv.until <= t) buckets.delete(bk);
+      }
+      if (buckets.size > 20000) return res.status(429).json({ message: 'Try again later' });
+      let b = buckets.get(k);
+      if (!b || b.until <= t) {
+        b = { count: 0, until: t + windowMs };
+        buckets.set(k, b);
+      }
+      if (++b.count > limit) return res.status(429).json({ message: 'Too many requests. Try later.' });
+      next();
+    };
   }
-  app.post('/api/admin/login',rate(8,900000),wrap(async(req,res)=>{
-    const token=owner.login(req.body?.password);owner.logout(ownerToken(req));staff.revoke(staffToken(req));
-    res.cookie(ownerCookie,token,{...ownerOptions,maxAge:owner.lifetime}).clearCookie(staffCookie,ownerOptions).json({role:'superadmin'});
+
+  const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+  const cookieName = 'starplayers_session';
+  const cookieOptions = { httpOnly: true, sameSite: 'strict', secure, path: '/' };
+  function cookie(req) {
+    return (req.headers.cookie || '')
+      .split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith(cookieName + '='))
+      ?.slice(cookieName.length + 1) || '';
+  }
+
+  async function auth(req, res, next) {
+    const token = cookie(req);
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw fail(401, 'Login required');
+    const session = await store.get(sessionPath(token));
+    if (!session || session.expires <= now()) throw fail(401, 'Session expired');
+    const u = await store.get(userPath(session.id));
+    if (!u || u.version !== session.version || !u.password || u.suspended) {
+      throw fail(401, 'Session expired');
+    }
+    req.player = u;
+    req.sessionToken = token;
+    next();
+  }
+
+  const owner = createOwnerAuth(superadminPassword);
+  const ownerCookie = 'starplayers_owner';
+  const ownerOptions = { ...cookieOptions, path: '/api/admin' };
+  const ownerToken = (req) =>
+    (req.headers.cookie || '')
+      .split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith(ownerCookie + '='))
+      ?.slice(ownerCookie.length + 1) || '';
+
+  const staff = createStaffSessions({ store });
+  const staffCookie = 'starplayers_staff';
+  const staffToken = (req) =>
+    (req.headers.cookie || '')
+      .split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith(staffCookie + '='))
+      ?.slice(staffCookie.length + 1) || '';
+
+  async function adminAuth(req, res, next) {
+    if (owner.valid(ownerToken(req))) {
+      req.player = ownerPrincipal();
+      return next();
+    }
+    const u = await staff.resolve(staffToken(req));
+    if (!u) throw fail(401, 'Admin sign-in required');
+    req.player = u;
+    return next();
+  }
+
+  app.post(
+    '/api/admin/login',
+    rate(8, 900000),
+    wrap(async (req, res) => {
+      const token = owner.login(req.body?.password);
+      owner.logout(ownerToken(req));
+      staff.revoke(staffToken(req));
+      res
+        .cookie(ownerCookie, token, { ...ownerOptions, maxAge: owner.lifetime })
+        .clearCookie(staffCookie, ownerOptions)
+        .json({ role: 'superadmin' });
+    })
+  );
+
+  app.post(
+    '/api/admin/staff-login',
+    rate(8, 900000),
+    wrap(async (req, res) => {
+      const identifier = String(req.body?.identifier || '').trim();
+      const password = req.body?.password;
+      if (
+        !identifier ||
+        identifier.length > 254 ||
+        typeof password !== 'string' ||
+        password.length < 1 ||
+        password.length > 128
+      ) {
+        throw fail(401, 'Invalid admin credentials');
+      }
+      let id = idOf(identifier);
+      if (validEmail(emailOf(identifier))) id = (await store.get(key('email', emailOf(identifier))))?.id;
+      else if (validPhone(identifier)) {
+        id =
+          (await store.get(key('phone', identifier)))?.id ||
+          (await store.get(key('phone', '+91' + identifier)))?.id;
+      }
+      const u = validId(id) ? await store.get(userPath(id)) : null;
+      const ok = await checkPassword(password, u?.password || (await dummy));
+      if (!ok || !u?.password || u.suspended || u.archived || u.staffRole !== 'admin') {
+        throw fail(401, 'Invalid admin credentials');
+      }
+      const token = staff.issue(u);
+      staff.revoke(staffToken(req));
+      owner.logout(ownerToken(req));
+      res
+        .cookie(staffCookie, token, { ...ownerOptions, maxAge: staff.lifetime })
+        .clearCookie(ownerCookie, ownerOptions)
+        .json({ role: 'admin' });
+    })
+  );
+
+  app.post('/api/admin/logout', wrap(async (req, res) => {
+    owner.logout(ownerToken(req));
+    staff.revoke(staffToken(req));
+    res.clearCookie(ownerCookie, ownerOptions);
+    res.clearCookie(staffCookie, ownerOptions).json({ ok: true });
   }));
-  app.post('/api/admin/staff-login',rate(8,900000),wrap(async(req,res)=>{
-    const identifier=String(req.body?.identifier||'').trim(),password=req.body?.password;
-    if(!identifier||identifier.length>254||typeof password!=='string'||password.length<1||password.length>128)throw fail(401,'Invalid admin credentials');
-    let id=idOf(identifier);
-    if(validEmail(emailOf(identifier)))id=(await store.get(key('email',emailOf(identifier))))?.id;
-    else if(validPhone(identifier))id=(await store.get(key('phone',identifier)))?.id||(await store.get(key('phone','+91'+identifier)))?.id;
-    const u=validId(id)?await store.get(userPath(id)):null;
-    const ok=await checkPassword(password,u?.password||await dummy);
-    if(!ok||!u?.password||u.suspended||u.archived||u.staffRole!=='admin')throw fail(401,'Invalid admin credentials');
-    const token=staff.issue(u);staff.revoke(staffToken(req));owner.logout(ownerToken(req));
-    res.cookie(staffCookie,token,{...ownerOptions,maxAge:staff.lifetime}).clearCookie(ownerCookie,ownerOptions).json({role:'admin'});
-  }));
-  app.post('/api/admin/logout',wrap(async(req,res)=>{owner.logout(ownerToken(req));staff.revoke(staffToken(req));res.clearCookie(ownerCookie,ownerOptions);res.clearCookie(staffCookie,ownerOptions).json({ok:true});}));
-  app.use('/api/admin',wrap(adminAuth));
-  app.get('/api/health' ,(_,res)=>res.json({ok:true,mode:'practice',realMoney:false,minPasswordLength}));
-  app.post('/api/register',rate(8,3600000),wrap(async(req,res)=>{
-    const name=typeof req.body.name==='string'?req.body.name.trim():''; const email=emailOf(req.body.email),phone=phoneOf(req.body.phone);
-    if(name.length<2||name.length>80||!validEmail(email)||!validPhone(phone))throw fail(400,'Enter name, valid email and exactly 10 mobile digits (no country code).');
-    const id=String(crypto.randomInt(1000000,10000000)), token=random(), referrerId=idOf(req.body.referrerId);
-    if(referrerId&&!validId(referrerId))throw fail(400,'Invalid referral code');
-    await store.tx(async t=>{const [e,p,legacyPhone,existing]=await Promise.all([t.get(key('email',email)),t.get(key('phone',phone)),t.get(key('phone','+91'+phone)),t.get(userPath(id))]); const ref=referrerId?await t.get(userPath(referrerId)):null; if(referrerId&&(!ref?.password||ref.suspended))throw fail(400,'Referral code not available'); if(e||p||legacyPhone)throw fail(409,'Email or mobile is already registered. Use Forgot Password.'); if(existing)throw fail(503,'Please retry registration.'); t.set(userPath(id),{id,name,email,phone,accessPolicy:2,password:null,version:0,referrerId:referrerId||null,topups:0,bonus:0,activated:false,qualified:false,resetHash:hash(token),resetExpires:now()+1800000,createdAt:now()});t.set(key('email',email),{id});t.set(key('phone',phone),{id});});
-    try{await mail({to:email,id,token,kind:'setup'},origin);}catch(e){console.error('Registration email failed:',e.message);throw fail(503,'Account created but email delivery failed. Use Forgot Password to resend.');}
-    res.status(201).json({message:'Account created. Check your email for User ID and password setup link.'});
-  }));
-  app.post('/api/forgot-password',rate(8,3600000),wrap(async(req,res)=>{
-    const email=emailOf(req.body.email); if(!validEmail(email))throw fail(400,'Enter a valid email.'); const token=random();
-    const u=await store.tx(async t=>{const index=await t.get(key('email',email)); if(!index)return null; const player=await t.get(userPath(index.id)); if(!player||player.archived)return null; if(player.resetRequestedAt && now()-player.resetRequestedAt<60000)return null; t.set(userPath(player.id),{...player,resetHash:hash(token),resetExpires:now()+1800000,resetRequestedAt:now()});return player;});
-    if(u)try{await mail({to:email,id:u.id,token,kind:u.password?'reset':'setup'},origin);}catch(e){console.error('Reset email failed:',e.message);}
-    res.json({message:'If the account exists, a password link will be sent. Check your inbox and spam.'});
-  }));
-  app.post('/api/reset-password',rate(15,900000),wrap(async(req,res)=>{
-    const id=idOf(req.body.id),token=req.body.token,password=req.body.password;
-    if(!validId(id)||typeof token!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(token)||typeof password!=='string'||password.length<minPasswordLength||password.length>128)throw fail(400,`Invalid link or password. Use ${minPasswordLength}–128 characters.`);
-    const digest=await passwordHash(password);
-    await store.tx(async t=>{const u=await t.get(userPath(id));if(!u||u.archived||u.resetHash!==hash(token)||u.resetExpires<=now())throw fail(400,'Link expired or invalid. Request a new link.');t.set(userPath(id),{...u,password:digest,version:u.version+1,resetHash:null,resetExpires:0,verifiedAt:now()});});res.json({message:'Password saved. Sign in using mobile, User ID or email.'});
-  }));
-  const dummy=passwordHash('dummy-not-a-real-user-password');
-  app.post('/api/login',rate(15,900000),wrap(async(req,res)=>{
-    const identifier=String(req.body.username||'').trim(),password=req.body.password; if(typeof password!=='string'||password.length>128||identifier.length>254)throw fail(401,'Invalid login or password.');
-    let id=idOf(identifier); if(validEmail(emailOf(identifier)))id=(await store.get(key('email',emailOf(identifier))))?.id; else if(validPhone(identifier))id=(await store.get(key('phone',identifier)))?.id||(await store.get(key('phone','+91'+identifier)))?.id;
-    const u=validId(id)?await store.get(userPath(id)):null; const ok=await checkPassword(password,u?.password||await dummy);if(!u?.password||u.suspended||!ok)throw fail(401,'Invalid login or password.');
-    const token=random(); await store.set(sessionPath(token),{id,version:u.version,expires:now()+86400000});res.cookie(cookieName,token,{...cookieOptions,maxAge:86400000}).json(publicUser(u));
-  }));
-  app.get('/api/me',wrap(auth),(req,res)=>res.json(publicUser(req.player)));
-  app.post('/api/logout',wrap(async(req,res)=>{const token=cookie(req);if(/^[A-Za-z0-9_-]{43}$/.test(token))await store.delete(sessionPath(token));res.clearCookie(cookieName,cookieOptions).json({ok:true});}));
-  const isLocalOrigin=localReset&&!secure&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-  const {isAdmin,isSuperAdmin}=adminRoutes({app,store,wrap,auth,adminAuth,rate,adminEmails,verifyOwnerPassword:owner.verify,localReset:isLocalOrigin,verifyPassword:checkPassword,passwordHash});
-  require('./access-pass').accessRoutes({app,store,wrap,auth,rate,local:true});
-  require('./game-wallet').gameWalletRoutes({app,store,wrap,auth,rate,enabled:isLocalOrigin});
-  require('./banner-settings').bannerRoutes({app,store,wrap,adminAuth,rate,isAdmin});
-  require('./game-fees').feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled:true});
-  require('./matka-practice').matkaRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,localScoring:true,localAccess:localReset});
-  const boardLive=require('./board-live/routes').boardRoutes({app,store,wrap,auth,rate,local:isLocalOrigin});
-  app.locals.attachBoardLiveSocket=boardLive.attachSocket;
-  require('./ludo-friends').friendRoutes({app,store,wrap,auth,rate,local:isLocalOrigin});
-  app.use('/api',(req,res)=>res.status(404).json({message:'Endpoint unavailable in practice mode.'}));
-  app.use('/control-vault-2df604624a',(req,res,next)=>{res.set('Cache-Control','no-store');next();});
-  app.use(express.static(dist)); app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')));
-  app.use((err,req,res,next)=>{if(err.status>=400&&err.status<500||err.status===503)return res.status(err.status).json({message:err.message}); console.error('Request failed:',err.code||err.name);res.status(500).json({message:'Server error. Try again.'});});
+
+  app.use('/api/admin', wrap(adminAuth));
+  app.get('/api/health', (_, res) =>
+    res.json({ ok: true, mode: 'practice', realMoney: false, minPasswordLength })
+  );
+
+  app.post(
+    '/api/register',
+    rate(8, 3600000),
+    wrap(async (req, res) => {
+      const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+      const email = emailOf(req.body.email);
+      const phone = phoneOf(req.body.phone);
+      if (name.length < 2 || name.length > 80 || !validEmail(email) || !validPhone(phone)) {
+        throw fail(400, 'Enter name, valid email and exactly 10 mobile digits (no country code).');
+      }
+      const id = String(crypto.randomInt(1000000, 10000000));
+      const token = random();
+      const referrerId = idOf(req.body.referrerId);
+      if (referrerId && !validId(referrerId)) throw fail(400, 'Invalid referral code');
+
+      await store.tx(async (t) => {
+        const [e, p, legacyPhone, existing] = await Promise.all([
+          t.get(key('email', email)),
+          t.get(key('phone', phone)),
+          t.get(key('phone', '+91' + phone)),
+          t.get(userPath(id)),
+        ]);
+        const ref = referrerId ? await t.get(userPath(referrerId)) : null;
+        if (referrerId && (!ref?.password || ref.suspended)) throw fail(400, 'Referral code not available');
+        if (e || p || legacyPhone) {
+          throw fail(409, 'Email or mobile is already registered. Use Forgot Password.');
+        }
+        if (existing) throw fail(503, 'Please retry registration.');
+        t.set(userPath(id), {
+          id,
+          name,
+          email,
+          phone,
+          accessPolicy: 2,
+          password: null,
+          version: 0,
+          referrerId: referrerId || null,
+          topups: 0,
+          bonus: 0,
+          activated: false,
+          qualified: false,
+          resetHash: hash(token),
+          resetExpires: now() + 1800000,
+          createdAt: now(),
+        });
+        t.set(key('email', email), { id });
+        t.set(key('phone', phone), { id });
+      });
+
+      try {
+        await mail({ to: email, id, token, kind: 'setup' }, origin);
+      } catch (e) {
+        console.error('Registration email failed:', e.message);
+        throw fail(503, 'Account created but email delivery failed. Use Forgot Password to resend.');
+      }
+      res.status(201).json({ message: 'Account created. Check your email for User ID and password setup link.' });
+    })
+  );
+
+  app.post(
+    '/api/forgot-password',
+    rate(8, 3600000),
+    wrap(async (req, res) => {
+      const email = emailOf(req.body.email);
+      if (!validEmail(email)) throw fail(400, 'Enter a valid email.');
+      const token = random();
+      const u = await store.tx(async (t) => {
+        const index = await t.get(key('email', email));
+        if (!index) return null;
+        const player = await t.get(userPath(index.id));
+        if (!player || player.archived) return null;
+        if (player.resetRequestedAt && now() - player.resetRequestedAt < 60000) return null;
+        t.set(userPath(player.id), {
+          ...player,
+          resetHash: hash(token),
+          resetExpires: now() + 1800000,
+          resetRequestedAt: now(),
+        });
+        return player;
+      });
+      if (u) {
+        try {
+          await mail({ to: email, id: u.id, token, kind: u.password ? 'reset' : 'setup' }, origin);
+        } catch (e) {
+          console.error('Reset email failed:', e.message);
+        }
+      }
+      res.json({ message: 'If the account exists, a password link will be sent. Check your inbox and spam.' });
+    })
+  );
+
+  app.post(
+    '/api/reset-password',
+    rate(15, 900000),
+    wrap(async (req, res) => {
+      const id = idOf(req.body.id);
+      const token = req.body.token;
+      const password = req.body.password;
+      if (
+        !validId(id) ||
+        typeof token !== 'string' ||
+        !/^[A-Za-z0-9_-]{43}$/.test(token) ||
+        typeof password !== 'string' ||
+        password.length < minPasswordLength ||
+        password.length > 128
+      ) {
+        throw fail(400, `Invalid link or password. Use ${minPasswordLength}–128 characters.`);
+      }
+      const digest = await passwordHash(password);
+      await store.tx(async (t) => {
+        const u = await t.get(userPath(id));
+        if (!u || u.archived || u.resetHash !== hash(token) || u.resetExpires <= now()) {
+          throw fail(400, 'Link expired or invalid. Request a new link.');
+        }
+        t.set(userPath(id), {
+          ...u,
+          password: digest,
+          version: u.version + 1,
+          resetHash: null,
+          resetExpires: 0,
+          verifiedAt: now(),
+        });
+      });
+      res.json({ message: 'Password saved. Sign in using mobile, User ID or email.' });
+    })
+  );
+
+  const dummy = passwordHash('dummy-not-a-real-user-password');
+  app.post(
+    '/api/login',
+    rate(15, 900000),
+    wrap(async (req, res) => {
+      const identifier = String(req.body.username || '').trim();
+      const password = req.body.password;
+      if (typeof password !== 'string' || password.length > 128 || identifier.length > 254) {
+        throw fail(401, 'Invalid login or password.');
+      }
+      let id = idOf(identifier);
+      if (validEmail(emailOf(identifier))) id = (await store.get(key('email', emailOf(identifier))))?.id;
+      else if (validPhone(identifier)) {
+        id =
+          (await store.get(key('phone', identifier)))?.id ||
+          (await store.get(key('phone', '+91' + identifier)))?.id;
+      }
+      const u = validId(id) ? await store.get(userPath(id)) : null;
+      const ok = await checkPassword(password, u?.password || (await dummy));
+      if (!u?.password || u.suspended || !ok) throw fail(401, 'Invalid login or password.');
+      const token = random();
+      await store.set(sessionPath(token), { id, version: u.version, expires: now() + 86400000 });
+      res.cookie(cookieName, token, { ...cookieOptions, maxAge: 86400000 }).json(publicUser(u));
+    })
+  );
+
+  app.get('/api/me', wrap(auth), (req, res) => res.json(publicUser(req.player)));
+  app.post(
+    '/api/logout',
+    wrap(async (req, res) => {
+      const token = cookie(req);
+      if (/^[A-Za-z0-9_-]{43}$/.test(token)) await store.delete(sessionPath(token));
+      res.clearCookie(cookieName, cookieOptions).json({ ok: true });
+    })
+  );
+
+  const isLocalOrigin = localReset && !secure && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const { isAdmin, isSuperAdmin } = adminRoutes({
+    app,
+    store,
+    wrap,
+    auth,
+    adminAuth,
+    rate,
+    adminEmails,
+    verifyOwnerPassword: owner.verify,
+    localReset: isLocalOrigin,
+    verifyPassword: checkPassword,
+    passwordHash,
+  });
+
+  require('./access-pass').accessRoutes({ app, store, wrap, auth, rate, local: true });
+  require('./game-wallet').gameWalletRoutes({ app, store, wrap, auth, rate, enabled: isLocalOrigin });
+  require('./banner-settings').bannerRoutes({ app, store, wrap, adminAuth, rate, isAdmin });
+  require('./game-fees').feeRoutes({ app, store, wrap, auth, adminAuth, rate, isAdmin, isSuperAdmin, enabled: true });
+  require('./matka-practice').matkaRoutes({
+    app,
+    store,
+    wrap,
+    auth,
+    adminAuth,
+    rate,
+    isAdmin,
+    localScoring: true,
+    localAccess: localReset,
+  });
+
+  const boardLive = require('./board-live/routes').boardRoutes({
+    app,
+    store,
+    wrap,
+    auth,
+    rate,
+    local: isLocalOrigin,
+  });
+  app.locals.attachBoardLiveSocket = boardLive.attachSocket;
+
+  require('./ludo-friends').friendRoutes({ app, store, wrap, auth, rate, local: isLocalOrigin });
+
+  app.use('/api', (req, res) => res.status(404).json({ message: 'Endpoint unavailable in practice mode.' }));
+  app.use('/control-vault-2df604624a', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.use(express.static(dist));
+  app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
+
+  app.use((err, req, res, next) => {
+    if ((err.status >= 400 && err.status < 500) || err.status === 503) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    console.error('Request failed:', err.code || err.name);
+    res.status(500).json({ message: 'Server error. Try again.' });
+  });
+
   return app;
 }
-if(require.main===module){
-  (async()=>{const origin=process.env.APP_ORIGIN;const local=process.env.LOCAL_PRACTICE==='true';
-  if(!origin)throw new Error('APP_ORIGIN is required.');
-  if(local&&(process.env.NODE_ENV==='production'||!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)))throw new Error('Local practice must use a loopback origin outside production.');
-  if(!local&&(!process.env.RESEND_API_KEY||!process.env.MAIL_FROM))throw new Error('RESEND_API_KEY and MAIL_FROM are required.');
-  if(process.env.NODE_ENV==='production'&&!origin.startsWith('https://'))throw new Error('Production requires HTTPS APP_ORIGIN.');
-  const store=local?await require('./local-store').localStore(path.join(__dirname,'.local-practice','db.json')):firestoreStore();
-  const mail=local?async({id,token,kind})=>console.log(`LOCAL TEST ${kind}: ${origin}/reset#token=${encodeURIComponent(token)}&id=${encodeURIComponent(id)}`):sendMail;
-  const app=createApp({store,mail,origin,localReset:local,secure:origin.startsWith('https://'),superadminPassword:process.env.SUPERADMIN_PASSWORD||''});
-  const http=require('node:http'),{Server}=require('socket.io');
-  const server=http.createServer(app),io=new Server(server,{cors:{origin,credentials:true},allowRequest:(req,callback)=>callback(null,req.headers.origin===origin||!req.headers.origin)});
-  app.locals.attachBoardLiveSocket(io);
-  server.listen(process.env.PORT||5001,local?'127.0.0.1':'0.0.0.0',()=>console.log('StarPlayers practice server ready'));
-  })().catch(e=>{console.error(e.message);process.exitCode=1;});
+
+if (require.main === module) {
+  (async () => {
+    const origin = process.env.APP_ORIGIN;
+    const local = process.env.LOCAL_PRACTICE === 'true';
+    if (!origin) throw new Error('APP_ORIGIN is required.');
+    if (
+      local &&
+      (process.env.NODE_ENV === 'production' || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
+    ) {
+      throw new Error('Local practice must use a loopback origin outside production.');
+    }
+    if (!local && (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM)) {
+      throw new Error('RESEND_API_KEY and MAIL_FROM are required.');
+    }
+    if (process.env.NODE_ENV === 'production' && !origin.startsWith('https://')) {
+      throw new Error('Production requires HTTPS APP_ORIGIN.');
+    }
+
+    const store = local
+      ? await require('./local-store').localStore(path.join(__dirname, '.local-practice', 'db.json'))
+      : firestoreStore();
+
+    const mail = local
+      ? async ({ id, token, kind }) =>
+          console.log(`LOCAL TEST ${kind}: ${origin}/reset#token=${encodeURIComponent(token)}&id=${encodeURIComponent(id)}`)
+      : sendMail;
+
+    const app = createApp({
+      store,
+      mail,
+      origin,
+      localReset: local,
+      secure: origin.startsWith('https://'),
+      superadminPassword: process.env.SUPERADMIN_PASSWORD || '',
+    });
+
+    const http = require('node:http');
+    const { Server } = require('socket.io');
+    const server = http.createServer(app);
+    const io = new Server(server, {
+      cors: { origin, credentials: true },
+      allowRequest: (req, callback) =>
+        callback(null, !req.headers.origin || req.headers.origin === origin),
+    });
+
+    app.locals.io = io;
+    if (typeof app.locals.attachBoardLiveSocket === 'function') {
+      app.locals.attachBoardLiveSocket(io);
+    }
+
+    const port = Number(process.env.PORT) || 5001;
+    server.listen(port, local ? '127.0.0.1' : '0.0.0.0', () =>
+      console.log(`StarPlayers practice server ready on port ${port}`)
+    );
+  })().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
 }
-module.exports={createApp,validPhone};
+
+module.exports = { createApp, validPhone };
