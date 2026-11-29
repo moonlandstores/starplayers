@@ -145,3 +145,29 @@
 @media(max-width:390px){.av-brand img{width:110px;height:41px}.av-demo-balance span{font-size:16px}.av-demo-balance small{font-size:9px}.av-header-right{gap:5px}.av-help-btn{display:none}.av-sound-button,.av-menu-button{height:31px;width:31px}.av-demo-chip{font-size:8px}.av-plot{height:clamp(215px,61vw,244px)}.av-primary-bet{min-height:84px}.av-primary-bet span{font-size:18px}.av-primary-bet small{font-size:11px}.av-quick-amounts button{font-size:10px}.av-bet-foot{font-size:9px}.av-plot-footer{font-size:8px;bottom:3px}}
 @media(max-width:340px){.av-demo-chip{display:none}.av-demo-balance small{display:none}.av-brand img{width:100px}.av-bet-top .av-panel-id{display:none}.av-stake-area{flex-basis:47%}.av-primary-bet span{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.av-root *, .av-root *::before,.av-root *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* StarPlayers Flight */
+.sp-brand{font-size:clamp(17px,2.3vw,29px);letter-spacing:-.045em;color:#effbf8}
+.sp-brand span{color:#79edcf;font-weight:550}
+.av-arena-heading{height:29px;background:#152a34;color:#c6f6eb;border-bottom:1px solid #31525c;text-shadow:none;font-size:12px;letter-spacing:.09em}
+.av-demo-chip{position:static;margin-left:12px;background:transparent;color:#adccc7;box-shadow:none}
+.av-plot{background-color:#0a1923;background-image:radial-gradient(ellipse at 67% 22%,#1a414b 0%,transparent 63%),linear-gradient(#567f8424 1px,transparent 1px),linear-gradient(90deg,#567f8424 1px,transparent 1px);background-size:auto,32px 32px,32px 32px}
+.sp-flight-craft{position:absolute;width:clamp(46px,8%,86px);z-index:2;pointer-events:none}
+.sp-flight-craft svg{display:block;width:100%;filter:drop-shadow(0 2px 5px #062d38)}
+.av-multiplier strong,.av-crashed strong{font-variant-numeric:tabular-nums;line-height:1.08}
+.av-crashed strong{color:#ff987d}
+.av-crashed span{font-size:13px;letter-spacing:.14em;color:#ffd3c3;margin-bottom:7px}
+.av-bet-panel{border-color:#36515a;background:linear-gradient(145deg,#1a2d37,#111e28)}
+.av-primary-bet.av-button-bet{background:#79edcf;color:#0a302d;text-shadow:none;border-color:#80f5db}
+.av-primary-bet.av-button-cash{background:#ffbc76;color:#372319;text-shadow:none}
+.av-primary-bet.av-button-cancel{background:#83475b;color:white}
+@media(max-width:760px){
+  .av-header{min-height:49px}.av-menu{top:46px}
+  .av-history{margin-bottom:5px;padding:3px 5px}.av-h-chip{min-width:45px}
+  .av-plot{height:clamp(208px,58vw,360px)}
+  .av-multiplier{padding-bottom:22px}.av-multiplier strong{font-size:clamp(48px,13vw,78px)}
+  .av-bet-grid{gap:6px;margin-top:6px}.av-bet-panel{padding:6px 8px}
+  .av-primary-bet{min-height:61px;border-radius:10px}.av-bet-foot{margin-top:4px}
+  .av-bet-top{margin-bottom:4px}.av-stake-input{min-height:30px}
+  .av-quick-amounts button{padding:2px}.av-ready{gap:5px}
+}
