@@ -44,7 +44,8 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
       <div className="av-arena-heading">
-          <span className="av-demo-chip">₹ BALANCE SYNCED</span>
+        <span className="av-fun-badge">PRACTICE MODE</span>
+        <span className="av-demo-chip">₹ BALANCE SYNCED</span>
       </div>
       <div className="av-plot">
         <svg viewBox="0 0 900 410" preserveAspectRatio="none" className="av-chart" aria-hidden="true">
@@ -54,6 +55,16 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
           </defs>
+          {flying && (
+            <g className="av-desktop-rays" display="none">
+              <rect width="900" height="410" fill="#080e14" />
+              <g transform={`translate(86 357) rotate(${(elapsed * 12) % 360})`} fill="#142029">
+                {Array.from({ length: 20 }, (_, index) => (
+                  <path key={index} transform={`rotate(${index * 18})`} d="M0 0 L1000 0 L988 156 Z" />
+                ))}
+              </g>
+            </g>
+          )}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
