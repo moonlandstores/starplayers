@@ -307,6 +307,8 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const playedCountdown = useRef(-1);
   const serverOffsetRef = useRef(0);
   const sharedConnectedRef = useRef(false);
+  const currentPhaseRef = useRef(state.phase);
+  const currentRoundRef = useRef(state.roundId);
   const maxFlightMultRef = useRef(1);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
@@ -316,10 +318,12 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   }, [sharedConnected]);
 
   useEffect(() => {
+    currentPhaseRef.current = state.phase;
+    currentRoundRef.current = state.roundId;
     if (state.phase !== 'flying') {
       maxFlightMultRef.current = 1;
     }
-  }, [state.phase]);
+  }, [state.phase, state.roundId]);
 
   useEffect(() => {
     if (typeof walletCoins !== 'number') return;
@@ -353,15 +357,17 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
       if (!round || typeof round !== 'object') return;
       const serverTs = typeof round.serverNow === 'number' ? round.serverNow : round.serverTime;
       if (typeof serverTs === 'number') {
-        const nextOffset = serverTs - Date.now();
-        if (Math.abs(nextOffset - serverOffsetRef.current) > 250 || serverOffsetRef.current === 0) {
-          serverOffsetRef.current = nextOffset;
-        }
+        serverOffsetRef.current = serverTs - Date.now();
       }
       const now = Date.now() + serverOffsetRef.current;
       setSyncedNow(now);
       setSharedConnected(true);
       setSharedPlayers(round.playersOnline || 0);
+
+      if (currentPhaseRef.current === 'crashed' && round.roundId === currentRoundRef.current && round.phase === 'flying') {
+        dispatch({ type: 'SYNC_SERVER', round });
+        return;
+      }
 
       let normalizedRound = round;
       if (round.phase === 'flying') {
@@ -371,6 +377,8 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
         const safeMult = Math.min(cap, Math.max(maxFlightMultRef.current, round.multiplier || 1, clientMult));
         maxFlightMultRef.current = safeMult;
         normalizedRound = { ...round, multiplier: safeMult };
+      } else if (round.phase === 'crashed') {
+        maxFlightMultRef.current = round.multiplier || maxFlightMultRef.current;
       }
 
       dispatch({ type: 'SYNC_SERVER', round: normalizedRound });

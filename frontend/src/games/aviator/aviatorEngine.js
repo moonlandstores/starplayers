@@ -99,6 +99,17 @@ export function aviatorReducer(state, action) {
       if (!round || !['waiting', 'flying', 'crashed'].includes(round.phase) || !Number.isInteger(round.roundId)) {
         return state;
       }
+      if (round.roundId < state.roundId) return state;
+
+      // Agar current round crash ho chuka hai, toh usi roundId ke stale 'flying' packet se wapas mat jaayein
+      if (state.phase === 'crashed' && round.roundId === state.roundId && round.phase === 'flying') {
+        return {
+          ...state,
+          clock: round.serverNow || round.serverTime || now,
+          history: Array.isArray(round.history) ? round.history.slice(0, 25) : state.history,
+        };
+      }
+
       let bets = state.bets;
       let credits = state.credits;
       let history = state.history;
@@ -155,15 +166,19 @@ export function aviatorReducer(state, action) {
           ? round.multiplier
           : typeof round.crashPoint === 'number'
             ? round.crashPoint
-            : state.crashPoint;
+            : round.phase === 'waiting'
+              ? null
+              : state.crashPoint;
 
       const sameFlyingRound = state.phase === 'flying' && round.phase === 'flying' && round.roundId === state.roundId;
       const nextMultiplier =
         round.phase === 'waiting'
           ? 1
-          : sameFlyingRound
-            ? Math.max(state.multiplier || 1, round.multiplier || 1)
-            : round.multiplier;
+          : round.phase === 'crashed'
+            ? round.multiplier
+            : sameFlyingRound
+              ? Math.max(state.multiplier || 1, round.multiplier || 1)
+              : round.multiplier;
 
       return {
         ...state,
@@ -226,7 +241,7 @@ export function aviatorReducer(state, action) {
         }
 
         if (action.serverManaged) {
-          return { ...result, multiplier: nextMult, clock: now };
+          return { ...result, multiplier: Math.min(state.crashPoint ?? nextMult, nextMult), clock: now };
         }
 
         const point = state.crashPoint ?? nextMult;
