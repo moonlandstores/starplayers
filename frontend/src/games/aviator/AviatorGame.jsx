@@ -45,18 +45,20 @@ function desktopRayPath(seconds) {
 
 // The trail and the airplane share a clock and a single quadratic arc.
 function drawFlight(seconds, image, lines, fill) {
-  const progress = -Math.expm1(-seconds / 6.5);
-  const dx = 675 * progress;
-  const levelRise = 25 * progress;
-  const climb = 229 * progress * progress;
+  // Smoothly approach cruising height without snapping at a screen boundary.
+  const t = Math.max(0, seconds);
+  const progress = Math.tanh(t / 4.6);
+  const cruise = progress ** 5;
+  const dx = 655 * progress + 13 * cruise * Math.sin(t * 0.72);
+  const rise = 39 * progress + 246 * progress ** 1.55;
+  const y = 357 - rise + 11 * cruise * Math.sin(t * 0.78);
   const x = 86 + dx;
-  const y = 357 - levelRise - climb;
-  const path = `M86 357 Q${86 + dx / 2} ${357 - levelRise / 2} ${x} ${y}`;
+  const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
-  image.style.transform = `translate(-24%, -56%) rotate(${-12 * progress}deg)`;
+  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 1.8 * cruise * Math.cos(t * 0.78)}deg)`;
 }
 
 function FlightArtwork({ flying, startedAt, serverNow }) {
