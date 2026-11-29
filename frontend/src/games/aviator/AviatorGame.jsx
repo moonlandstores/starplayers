@@ -50,9 +50,6 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="0" stopColor="#ff1148" stopOpacity=".68" />
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
-            <filter id="avLineGlow" x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="4" />
-            </filter>
           </defs>
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
@@ -65,7 +62,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
           {flying && (
             <>
               <path d={area} fill="url(#avTrailRed)" />
-              <path d={path} stroke="#fa1042" strokeWidth="12" opacity=".36" fill="none" filter="url(#avLineGlow)" />
+              <path d={path} stroke="#fa1042" strokeWidth="12" opacity=".24" fill="none" />
               <path d={path} stroke="#ff144c" strokeWidth="6" fill="none" strokeLinecap="round" />
             </>
           )}
@@ -75,7 +72,12 @@ function FlightStage({ state, timeLeft, syncedNow }) {
             className="av-plane av-plane-flight"
             src={planeUrl}
             alt="Red airplane climbing as multiplier increases"
-            style={{ left: `${(x / 900) * 100}%`, top: `${(y / 410) * 100}%` }}
+            style={{
+              left: `${(x / 900) * 100}%`,
+              top: `${(y / 410) * 100}%`,
+              transform: 'translate3d(-50%, -50%, 0)',
+              willChange: 'left, top',
+            }}
           />
         )}
         {state.phase === 'waiting' && (
@@ -304,8 +306,13 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const lastSyncedCredits = useRef(state.credits);
   const playedCountdown = useRef(-1);
   const serverOffsetRef = useRef(0);
+  const sharedConnectedRef = useRef(false);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
+
+  useEffect(() => {
+    sharedConnectedRef.current = sharedConnected;
+  }, [sharedConnected]);
 
   useEffect(() => {
     if (typeof walletCoins !== 'number') return;
@@ -337,8 +344,9 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     const onConnect = () => watch();
     const onState = (round) => {
       if (!round || typeof round !== 'object') return;
-      if (typeof round.serverNow === 'number') {
-        serverOffsetRef.current = round.serverNow - Date.now();
+      const serverTs = typeof round.serverNow === 'number' ? round.serverNow : round.serverTime;
+      if (typeof serverTs === 'number') {
+        serverOffsetRef.current = serverTs - Date.now();
       }
       setSyncedNow(Date.now() + serverOffsetRef.current);
       setSharedConnected(true);
@@ -365,13 +373,22 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   }, []);
 
   useEffect(() => {
-    const t = window.setInterval(() => {
-      const now = Date.now() + serverOffsetRef.current;
-      setSyncedNow(now);
-      if (!sharedConnected) dispatch({ type: 'TICK', now });
-    }, 45);
-    return () => window.clearInterval(t);
-  }, [sharedConnected]);
+    let rafId = 0;
+    let lastTick = 0;
+
+    const loop = (perfNow) => {
+      if (perfNow - lastTick >= 40) {
+        lastTick = perfNow;
+        const now = Date.now() + serverOffsetRef.current;
+        setSyncedNow(now);
+        dispatch({ type: 'TICK', now, serverManaged: sharedConnectedRef.current });
+      }
+      rafId = window.requestAnimationFrame(loop);
+    };
+
+    rafId = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
 
   useEffect(() => {
     if (lastPhase.current === state.phase) return;

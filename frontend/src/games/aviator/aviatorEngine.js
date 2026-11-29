@@ -95,31 +95,85 @@ export function aviatorReducer(state, action) {
   const now = action.now ?? Date.now();
   switch (action.type) {
     case 'SYNC_SERVER': {
-      const round=action.round;
-      if(!round||!['waiting','flying','crashed'].includes(round.phase)||!Number.isInteger(round.roundId))return state;
-      let bets=state.bets,credits=state.credits,history=state.history,totalFlights=state.totalFlights,records=state.records,lastWin=state.lastWin,totalWins=state.totalWins;
-      if(Array.isArray(round.history))history=round.history.slice(0,25);
-      if(state.phase==='waiting'&&round.phase==='flying')bets=bets.map(b=>b.status==='queued'&&b.forRound===round.roundId?{...b,status:'active'}:b);
-      if(round.phase==='flying'){
-        let settled={...state,bets,credits,records,lastWin,totalWins};
-        for(const bet of bets){if(bet.status==='active'&&bet.autoMode&&round.multiplier>=bet.autoTarget)settled=settleOne(settled,bet.id,bet.amount,bet.autoTarget,'auto');}
-        bets=settled.bets;credits=settled.credits;records=settled.records;lastWin=settled.lastWin;totalWins=settled.totalWins;
+      const round = action.round;
+      if (!round || !['waiting', 'flying', 'crashed'].includes(round.phase) || !Number.isInteger(round.roundId)) {
+        return state;
       }
-      if(state.phase==='flying'&&round.phase==='crashed'){
-        let settled={...state};
-        for(const bet of bets){if(bet.status==='active'&&bet.autoMode&&bet.autoTarget<round.multiplier)settled=settleOne(settled,bet.id,bet.amount,bet.autoTarget,'auto');}
-        bets=settled.bets;credits=settled.credits;records=settled.records;lastWin=settled.lastWin;totalWins=settled.totalWins;
-        bets=bets.map(b=>b.status==='active'?{...b,status:'lost',paid:0,exitMult:null}:b);
-        totalFlights+=1;
+      let bets = state.bets;
+      let credits = state.credits;
+      let history = state.history;
+      let totalFlights = state.totalFlights;
+      let records = state.records;
+      let lastWin = state.lastWin;
+      let totalWins = state.totalWins;
+
+      if (Array.isArray(round.history)) history = round.history.slice(0, 25);
+      if (state.phase === 'waiting' && round.phase === 'flying') {
+        bets = bets.map((b) => (b.status === 'queued' && b.forRound === round.roundId ? { ...b, status: 'active' } : b));
       }
-      if(state.phase==='crashed'&&round.phase==='waiting'&&round.roundId>state.roundId){
-        bets=bets.map(b=>{
-          if(b.status==='queued')return b;
-          if(b.autoRepeat&&(b.status==='cashed'||b.status==='lost')&&credits>=b.amount){credits=round2(credits-b.amount);return {...b,forRound:round.roundId,status:'queued',paid:0,exitMult:null};}
-          return {...b,status:'idle',forRound:null,paid:0,exitMult:null};
+      if (round.phase === 'flying') {
+        let settled = { ...state, bets, credits, records, lastWin, totalWins };
+        for (const bet of bets) {
+          if (bet.status === 'active' && bet.autoMode && round.multiplier >= bet.autoTarget) {
+            settled = settleOne(settled, bet.id, bet.amount, bet.autoTarget, 'auto');
+          }
+        }
+        bets = settled.bets;
+        credits = settled.credits;
+        records = settled.records;
+        lastWin = settled.lastWin;
+        totalWins = settled.totalWins;
+      }
+      if (state.phase === 'flying' && round.phase === 'crashed') {
+        let settled = { ...state, bets, credits, records, lastWin, totalWins };
+        for (const bet of bets) {
+          if (bet.status === 'active' && bet.autoMode && bet.autoTarget < round.multiplier) {
+            settled = settleOne(settled, bet.id, bet.amount, bet.autoTarget, 'auto');
+          }
+        }
+        bets = settled.bets;
+        credits = settled.credits;
+        records = settled.records;
+        lastWin = settled.lastWin;
+        totalWins = settled.totalWins;
+        bets = bets.map((b) => (b.status === 'active' ? { ...b, status: 'lost', paid: 0, exitMult: null } : b));
+        totalFlights += 1;
+      }
+      if (state.phase === 'crashed' && round.phase === 'waiting' && round.roundId > state.roundId) {
+        bets = bets.map((b) => {
+          if (b.status === 'queued') return b;
+          if (b.autoRepeat && (b.status === 'cashed' || b.status === 'lost') && credits >= b.amount) {
+            credits = round2(credits - b.amount);
+            return { ...b, forRound: round.roundId, status: 'queued', paid: 0, exitMult: null };
+          }
+          return { ...b, status: 'idle', forRound: null, paid: 0, exitMult: null };
         });
       }
-      return {...state,phase:round.phase,roundId:round.roundId,multiplier:round.multiplier,phaseStarted:round.phaseStarted,phaseEnds:round.phaseEnds,clock:round.serverTime||now,crashPoint:round.phase==='crashed'?round.multiplier:null,bets,credits,history,totalFlights,records,lastWin,totalWins};
+
+      const nextCrashPoint =
+        round.phase === 'crashed'
+          ? round.multiplier
+          : typeof round.crashPoint === 'number'
+            ? round.crashPoint
+            : state.crashPoint;
+
+      return {
+        ...state,
+        phase: round.phase,
+        roundId: round.roundId,
+        multiplier: round.multiplier,
+        phaseStarted: round.phaseStarted,
+        phaseEnds: round.phaseEnds,
+        clock: round.serverNow || round.serverTime || now,
+        crashPoint: nextCrashPoint,
+        bets,
+        credits,
+        history,
+        totalFlights,
+        records,
+        lastWin,
+        totalWins,
+      };
     }
     case 'SET_CREDITS': {
       const nextCredits = round2(Number(action.credits));
@@ -141,53 +195,62 @@ export function aviatorReducer(state, action) {
         };
       }
       if (state.phase === 'flying') {
-        const elapsed = (now - state.phaseStarted) / 1000;
+        const elapsed = Math.max(0, (now - state.phaseStarted) / 1000);
         const nextMult = curve(elapsed);
         let result = state;
         for (const bet of state.bets) {
           if (
             bet.status === 'active' &&
             bet.autoMode &&
+            state.crashPoint != null &&
             bet.autoTarget < state.crashPoint &&
             nextMult >= bet.autoTarget
           ) {
             result = settleOne(result, bet.id, bet.amount, bet.autoTarget, 'auto');
           }
         }
-        if (nextMult >= state.crashPoint || elapsed > 22) {
-          const point = state.crashPoint;
-          const remainingBets = result.bets.map((b) =>
-            b.status === 'active' ? { ...b, status: 'lost', paid: 0 } : b
-          );
-          let records = result.records;
-          for (const bet of result.bets) {
-            if (bet.status === 'active') {
-              records = appendRecord(records, {
-                id: `${state.roundId}-${bet.id}`,
-                round: state.roundId,
-                amount: bet.amount,
-                paid: 0,
-                multiplier: point,
-                result: 'lost',
-                mode: 'manual',
-              });
-            }
-          }
-          return {
-            ...result,
-            bets: remainingBets,
-            records,
-            phase: 'crashed',
-            phaseStarted: now,
-            phaseEnds: now + CRASH_HOLD_MS,
-            multiplier: point,
-            totalFlights: state.totalFlights + 1,
-            history: [{ id: state.roundId, mult: point }, ...state.history].slice(0, 25),
-          };
+        const reachedCrash =
+          (state.crashPoint != null && nextMult >= state.crashPoint) || elapsed > 22;
+
+        if (!reachedCrash) {
+          return result.multiplier === nextMult ? result : { ...result, multiplier: nextMult, clock: now };
         }
-        return { ...result, multiplier: nextMult };
+
+        if (action.serverManaged) {
+          return { ...result, multiplier: nextMult, clock: now };
+        }
+
+        const point = state.crashPoint ?? nextMult;
+        const remainingBets = result.bets.map((b) =>
+          b.status === 'active' ? { ...b, status: 'lost', paid: 0 } : b
+        );
+        let records = result.records;
+        for (const bet of result.bets) {
+          if (bet.status === 'active') {
+            records = appendRecord(records, {
+              id: `${state.roundId}-${bet.id}`,
+              round: state.roundId,
+              amount: bet.amount,
+              paid: 0,
+              multiplier: point,
+              result: 'lost',
+              mode: 'manual',
+            });
+          }
+        }
+        return {
+          ...result,
+          bets: remainingBets,
+          records,
+          phase: 'crashed',
+          phaseStarted: now,
+          phaseEnds: now + CRASH_HOLD_MS,
+          multiplier: point,
+          totalFlights: state.totalFlights + 1,
+          history: [{ id: state.roundId, mult: point }, ...state.history].slice(0, 25),
+        };
       }
-      if (state.phase === 'crashed' && now >= state.phaseEnds) {
+      if (!action.serverManaged && state.phase === 'crashed' && now >= state.phaseEnds) {
         let credits = state.credits;
         const nextId = state.roundId + 1;
         const bets = state.bets.map((b) => {
