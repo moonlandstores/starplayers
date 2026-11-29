@@ -32,6 +32,7 @@ const publicUser = (u) => ({
 
 const AVIATOR_WAIT_MS = 5900;
 const AVIATOR_CRASH_HOLD_MS = 2900;
+const AVIATOR_MAX_FLIGHT_MS = 22000;
 const AVIATOR_ROUND_LIMIT = 90;
 const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 const aviatorCurve = (seconds) => round2(Math.min(100, Math.exp(Math.max(0, seconds) * 0.23)));
@@ -51,11 +52,19 @@ function attachAviatorSocket(io) {
   let multiplier = 1;
   let history = [];
 
+  function currentMultiplier(ts = now()) {
+    if (phase === 'waiting') return 1;
+    if (phase === 'crashed') return crashPoint;
+    const elapsed = Math.max(0, (ts - phaseStarted) / 1000);
+    return Math.min(crashPoint, aviatorCurve(elapsed));
+  }
+
   function snapshot(ts = now()) {
     return {
       phase,
       roundId,
-      multiplier,
+      multiplier: currentMultiplier(ts),
+      crashPoint,
       phaseStarted,
       phaseEnds,
       serverNow: ts,
@@ -82,7 +91,7 @@ function attachAviatorSocket(io) {
       if (ts >= phaseEnds) {
         phase = 'flying';
         phaseStarted = ts;
-        phaseEnds = ts + 22000;
+        phaseEnds = ts + AVIATOR_MAX_FLIGHT_MS;
         crashPoint = sampleAviatorCrashPoint();
         multiplier = 1;
         broadcast(ts);
@@ -93,15 +102,13 @@ function attachAviatorSocket(io) {
     if (phase === 'flying') {
       const elapsed = (ts - phaseStarted) / 1000;
       const nextMult = aviatorCurve(elapsed);
-      if (nextMult >= crashPoint || elapsed > 22) {
+      multiplier = Math.min(crashPoint, nextMult);
+      if (nextMult >= crashPoint || elapsed >= AVIATOR_MAX_FLIGHT_MS / 1000) {
         phase = 'crashed';
         phaseStarted = ts;
         phaseEnds = ts + AVIATOR_CRASH_HOLD_MS;
         multiplier = crashPoint;
         history = [{ id: roundId, mult: crashPoint }, ...history].slice(0, 25);
-        broadcast(ts);
-      } else {
-        multiplier = nextMult;
         broadcast(ts);
       }
       return;
