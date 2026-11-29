@@ -7,6 +7,7 @@ import { PracticePanel } from './PracticePanel.jsx';
 import AdminPortal from './AdminPortal.jsx';
 import { defaultBanners, bannerSrc } from './BannerManager.jsx';
 import { syncGrants } from './practice';
+import { connectSocket, disconnectSocket } from './socket.js';
 import {
   api,
   readPractice,
@@ -875,6 +876,14 @@ function Shell() {
     return () => window.removeEventListener('wallet:error', warn);
   }, []);
 
+  useEffect(() => {
+    if (!player) {
+      disconnectSocket();
+      return;
+    }
+    connectSocket();
+  }, [player]);
+
   const refresh = async () => {
     const s = await withTimeout(api('/practice/status'), 7000);
     await syncGrants(s);
@@ -917,6 +926,7 @@ function Shell() {
             clearPlayer();
             setPlayer(null);
             setStatus(null);
+            disconnectSocket();
             navigate('/');
           }
         });
@@ -927,6 +937,7 @@ function Shell() {
   const login = async (u) => {
     loadPlayer(u);
     setPlayer(u);
+    connectSocket();
     refresh().catch(() => {});
   };
 
@@ -938,6 +949,7 @@ function Shell() {
       clearPlayer();
       setPlayer(null);
       setStatus(null);
+      disconnectSocket();
       navigate('/');
     } catch (e) {
       alert(e.message);
