@@ -30,6 +30,97 @@ const publicUser = (u) => ({
   mode: 'practice',
 });
 
+const AVIATOR_WAIT_MS = 5900;
+const AVIATOR_CRASH_HOLD_MS = 2900;
+const AVIATOR_ROUND_LIMIT = 90;
+const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+const aviatorCurve = (seconds) => round2(Math.min(100, Math.exp(Math.max(0, seconds) * 0.23)));
+
+function sampleAviatorCrashPoint() {
+  const r = crypto.randomBytes(4).readUInt32BE(0) / 4294967296;
+  return round2(Math.max(1.0, Math.min(AVIATOR_ROUND_LIMIT, Math.floor(97 / (1 - r)) / 100)));
+}
+
+function attachAviatorSocket(io) {
+  const startTs = now();
+  let roundId = 1;
+  let phase = 'waiting';
+  let phaseStarted = startTs;
+  let phaseEnds = startTs + AVIATOR_WAIT_MS;
+  let crashPoint = sampleAviatorCrashPoint();
+  let multiplier = 1;
+  let history = [];
+
+  function snapshot(ts = now()) {
+    return {
+      phase,
+      roundId,
+      multiplier,
+      phaseStarted,
+      phaseEnds,
+      serverNow: ts,
+      serverTime: ts,
+      history,
+      playersOnline: io.engine?.clientsCount || 0,
+    };
+  }
+
+  function broadcast(ts = now()) {
+    io.emit('aviator:state', snapshot(ts));
+  }
+
+  io.on('connection', (socket) => {
+    socket.on('aviator:watch', () => {
+      socket.emit('aviator:state', snapshot(now()));
+    });
+  });
+
+  const timer = setInterval(() => {
+    const ts = now();
+    if (phase === 'waiting') {
+      multiplier = 1;
+      if (ts >= phaseEnds) {
+        phase = 'flying';
+        phaseStarted = ts;
+        phaseEnds = ts + 22000;
+        crashPoint = sampleAviatorCrashPoint();
+        multiplier = 1;
+        broadcast(ts);
+      }
+      return;
+    }
+
+    if (phase === 'flying') {
+      const elapsed = (ts - phaseStarted) / 1000;
+      const nextMult = aviatorCurve(elapsed);
+      if (nextMult >= crashPoint || elapsed > 22) {
+        phase = 'crashed';
+        phaseStarted = ts;
+        phaseEnds = ts + AVIATOR_CRASH_HOLD_MS;
+        multiplier = crashPoint;
+        history = [{ id: roundId, mult: crashPoint }, ...history].slice(0, 25);
+        broadcast(ts);
+      } else {
+        multiplier = nextMult;
+        broadcast(ts);
+      }
+      return;
+    }
+
+    if (phase === 'crashed' && ts >= phaseEnds) {
+      roundId += 1;
+      phase = 'waiting';
+      phaseStarted = ts;
+      phaseEnds = ts + AVIATOR_WAIT_MS;
+      multiplier = 1;
+      crashPoint = sampleAviatorCrashPoint();
+      broadcast(ts);
+    }
+  }, 100);
+
+  timer.unref?.();
+}
+
 async function passwordHash(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   return `${salt}:${(await scrypt(password, salt, 64)).toString('hex')}`;
@@ -539,6 +630,7 @@ if (require.main === module) {
     if (typeof app.locals.attachBoardLiveSocket === 'function') {
       app.locals.attachBoardLiveSocket(io);
     }
+    attachAviatorSocket(io);
 
     const port = Number(process.env.PORT) || 5001;
     server.listen(port, local ? '127.0.0.1' : '0.0.0.0', () =>

@@ -1,7 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
-import {io} from 'socket.io-client';
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
+import { getSocket } from '../../socket.js';
 import planeUrl from './assets/images/plane-red.png';
 import logoUrl from './assets/images/aviator-logo.png';
 import burstUrl from './assets/images/crash-burst.png';
@@ -28,10 +28,10 @@ function SoundIcon({ muted = false }) {
   );
 }
 
-function FlightStage({ state, timeLeft }) {
+function FlightStage({ state, timeLeft, syncedNow }) {
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
-  const elapsed = flying ? Math.max(0, (Date.now() - state.phaseStarted) / 1000) : 0;
+  const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
   const x = flying ? Math.min(840, 87 + elapsed * 71) : 87;
   const y = flying ? Math.max(58, 356 - Math.log(Math.max(1, state.multiplier)) * 145) : 356;
   const path = `M 86 357 C ${Math.round(x * 0.49)} 354, ${Math.max(130, x - 145)} ${Math.min(340, y + 84)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
@@ -83,7 +83,7 @@ function FlightStage({ state, timeLeft }) {
             <img src={planeUrl} alt="" className="av-plane-parked" />
             <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
-            <div className="av-progress"><span style={{ width: `${(timeLeft / 5.9) * 100}%` }} /></div>
+            <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
           </div>
         )}
         {flying && (
@@ -108,7 +108,7 @@ function FlightStage({ state, timeLeft }) {
   );
 }
 
-function BetPanel({ panel, phase, multiplier, onAction, play }) {
+function BetPanel({ panel, phase, multiplier, onAction, play, syncedNow }) {
   const [amountInput, setAmountInput] = useState(String(panel.amount));
   useEffect(() => {
     setAmountInput(String(panel.amount));
@@ -143,7 +143,7 @@ function BetPanel({ panel, phase, multiplier, onAction, play }) {
 
   function clickAction() {
     if (disabled) return;
-    onAction({ type: queued ? 'CANCEL' : active ? 'CASH_OUT' : 'PLACE', id: panel.id, now: Date.now() });
+    onAction({ type: queued ? 'CANCEL' : active ? 'CASH_OUT' : 'PLACE', id: panel.id, now: syncedNow });
     if (!queued && !active) play('tap');
   }
 
@@ -274,7 +274,7 @@ function DemoBetList({ state }) {
                   <td className={r.multiplier && r.paid > 0 ? 'av-win-x' : ''}>
                     {r.paid > 0 && r.multiplier ? `${r.multiplier.toFixed(2)}x` : '—'}
                   </td>
-                  <td className={r.paid > 0 ? 'av-win-x' : ''}>{r.paid > 0 ? '₹'+formatCredits(r.paid) : '—'}</td>
+                  <td className={r.paid > 0 ? 'av-win-x' : ''}>{r.paid > 0 ? '₹' + formatCredits(r.paid) : '—'}</td>
                 </tr>
               ))
             ) : (
@@ -293,8 +293,8 @@ function DemoBetList({ state }) {
 export default function AviatorGame({ onExit, walletCoins, onWalletChange, initialDemoCredits = 1000 }) {
   const startingCoins = typeof walletCoins === 'number' ? walletCoins : initialDemoCredits;
   const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => makeInitialState(credits));
-  const [sharedConnected,setSharedConnected]=useState(false);
-  const [sharedPlayers,setSharedPlayers]=useState(0);
+  const [sharedConnected, setSharedConnected] = useState(false);
+  const [sharedPlayers, setSharedPlayers] = useState(0);
   const { enabled, setEnabled, musicEnabled, setMusicEnabled, play, stop } = useAviatorSound();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -303,7 +303,9 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const lastStatuses = useRef(state.bets.map((b) => b.status));
   const lastSyncedCredits = useRef(state.credits);
   const playedCountdown = useRef(-1);
-  const timeLeft = state.phase === 'waiting' ? Math.max(0, (state.phaseEnds - Date.now()) / 1000) : 0;
+  const serverOffsetRef = useRef(0);
+  const [syncedNow, setSyncedNow] = useState(() => Date.now());
+  const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
 
   useEffect(() => {
     if (typeof walletCoins !== 'number') return;
@@ -328,17 +330,46 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   }, [state.credits, onWalletChange]);
 
   useEffect(() => {
-    const socket=io({withCredentials:true,reconnection:true});
-    socket.on('connect',()=>socket.emit('aviator:watch'));
-    socket.on('aviator:state',round=>{setSharedConnected(true);setSharedPlayers(round.playersOnline||0);dispatch({type:'SYNC_SERVER',round});});
-    socket.on('disconnect',()=>setSharedConnected(false));
-    socket.on('connect_error',()=>setSharedConnected(false));
-    return()=>{socket.removeAllListeners();socket.disconnect();};
-  },[]);
+    const socket = getSocket();
+    if (!socket) return undefined;
+
+    const watch = () => socket.emit('aviator:watch');
+    const onConnect = () => watch();
+    const onState = (round) => {
+      if (!round || typeof round !== 'object') return;
+      if (typeof round.serverNow === 'number') {
+        serverOffsetRef.current = round.serverNow - Date.now();
+      }
+      setSyncedNow(Date.now() + serverOffsetRef.current);
+      setSharedConnected(true);
+      setSharedPlayers(round.playersOnline || 0);
+      dispatch({ type: 'SYNC_SERVER', round });
+    };
+    const onDisconnect = () => setSharedConnected(false);
+    const onConnectError = () => setSharedConnected(false);
+
+    if (!socket.connected) socket.connect();
+    else watch();
+
+    socket.on('connect', onConnect);
+    socket.on('aviator:state', onState);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('aviator:state', onState);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
+    };
+  }, []);
 
   useEffect(() => {
-    if(sharedConnected)return undefined;
-    const t = window.setInterval(() => dispatch({ type: 'TICK', now: Date.now() }), 45);
+    const t = window.setInterval(() => {
+      const now = Date.now() + serverOffsetRef.current;
+      setSyncedNow(now);
+      if (!sharedConnected) dispatch({ type: 'TICK', now });
+    }, 45);
     return () => window.clearInterval(t);
   }, [sharedConnected]);
 
@@ -436,17 +467,17 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
               </div>
               <button type="button" className="av-history-toggle" onClick={() => setHistOpen(true)} aria-label="See round history">◴ <span>▼</span></button>
             </div>
-            <FlightStage state={state} timeLeft={timeLeft} />
+            <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} />
             <div className="av-bet-grid">
               {state.bets.map((panel) => (
-                <BetPanel key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={dispatch} play={play} />
+                <BetPanel key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={dispatch} play={play} syncedNow={syncedNow} />
               ))}
             </div>
             <DemoBetList state={state} />
           </div>
           <aside className="av-side">
             <div className="av-aside-card">
-              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected?`${sharedPlayers} ONLINE`:'CONNECTING'}</small></div>
+              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${sharedPlayers} ONLINE` : 'CONNECTING'}</small></div>
               <div className="av-large-mult">{state.multiplier.toFixed(2)}<small>x</small></div>
               <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
