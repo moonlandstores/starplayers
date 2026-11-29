@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
@@ -43,6 +43,64 @@ function desktopRayPath(seconds) {
   return wedges.join(' ');
 }
 
+// The trail and the airplane share a clock and a single quadratic arc.
+function drawFlight(seconds, image, lines, fill) {
+  const progress = -Math.expm1(-seconds / 6.5);
+  const dx = 675 * progress;
+  const levelRise = 25 * progress;
+  const climb = 229 * progress * progress;
+  const x = 86 + dx;
+  const y = 357 - levelRise - climb;
+  const path = `M86 357 Q${86 + dx / 2} ${357 - levelRise / 2} ${x} ${y}`;
+  for (const line of lines) line.setAttribute('d', path);
+  fill.setAttribute('d', `${path} L${x} 357 Z`);
+  image.style.left = `${x / 9}%`;
+  image.style.top = `${y / 4.1}%`;
+  image.style.transform = `translate(-24%, -56%) rotate(${-12 * progress}deg)`;
+}
+
+function FlightArtwork({ flying, startedAt, serverNow }) {
+  const plane = useRef(null);
+  const trail = useRef(null);
+  const fill = useRef(null);
+  const latestTime = useRef(serverNow);
+  useLayoutEffect(() => { latestTime.current = serverNow; }, [serverNow]);
+  useLayoutEffect(() => {
+    const image = plane.current;
+    const lines = trail.current.children;
+    const area = fill.current;
+    const draw = (seconds) => drawFlight(seconds, image, lines, area);
+    if (!flying) {
+      draw(0);
+      return;
+    }
+    // Sync once at takeoff (or mid-round join), then use the monotonic frame clock.
+    const offset = Math.max(0, (latestTime.current - startedAt) / 1000) || 0;
+    const origin = performance.now();
+    let frame;
+    function animate(now) {
+      draw(offset + Math.max(0, now - origin) / 1000);
+      frame = requestAnimationFrame(animate);
+    }
+    animate(origin);
+    return () => cancelAnimationFrame(frame);
+  }, [flying, startedAt]);
+
+  return (
+    <>
+      <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, pointerEvents: 'none' }} viewBox="0 0 900 410" preserveAspectRatio="none" aria-hidden="true">
+        <path ref={fill} fill="url(#avTrailRed)" />
+        <g ref={trail} fill="none" strokeLinecap="round">
+          <path stroke="#fa1042" strokeWidth="12" opacity=".24" />
+          <path stroke="#ff144c" strokeWidth="6" />
+        </g>
+      </svg>
+      <img ref={plane} className="av-plane" src={planeUrl} alt=""
+        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2 }} />
+    </>
+  );
+}
+
 function FlightStage({ state, timeLeft, syncedNow }) {
   const [desktop, setDesktop] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
@@ -57,16 +115,6 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
-  const multProgress = Math.min(1, Math.log10(Math.max(1, state.multiplier)) / 2);
-  const x = flying ? Math.min(820, 87 + elapsed * 58) : 87;
-  const y = flying ? Math.max(54, 348 - multProgress * 275 - Math.min(45, elapsed * 6)) : 356;
-  const cp1x = 87 + (x - 87) * 0.45;
-  const cp1y = 354;
-  const cp2x = 87 + (x - 87) * 0.78;
-  const cp2y = Math.min(345, y + (356 - y) * 0.25);
-  const path = `M 86 357 C ${cp1x.toFixed(1)} ${cp1y}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
-  const area = `${path} L ${x.toFixed(1)} 358 L 86 358 Z`;
-
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
       <div className="av-arena-heading">
@@ -95,30 +143,10 @@ function FlightStage({ state, timeLeft, syncedNow }) {
           {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
             <circle key={`y-${i}`} cx="47" cy={345 - i * 43} r="4.4" fill="#27aaff" />
           ))}
-          {flying && (
-            <>
-              <path d={area} fill="url(#avTrailRed)" />
-              <path d={path} stroke="#fa1042" strokeWidth="12" opacity=".24" fill="none" />
-              <path d={path} stroke="#ff144c" strokeWidth="6" fill="none" strokeLinecap="round" />
-            </>
-          )}
         </svg>
-        {flying && (
-          <img
-            className="av-plane av-plane-flight"
-            src={planeUrl}
-            alt="Red airplane climbing as multiplier increases"
-            style={{
-              left: `${(x / 900) * 100}%`,
-              top: `${(y / 410) * 100}%`,
-              transform: 'translate3d(-50%, -50%, 0)',
-              willChange: 'left, top',
-            }}
-          />
-        )}
+        {!crashed && <FlightArtwork key={state.roundId} flying={flying} startedAt={state.phaseStarted} serverNow={syncedNow} />}
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
-            <img src={planeUrl} alt="" className="av-plane-parked" />
             <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
             <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
