@@ -178,3 +178,30 @@
     transform: translate(-50%, -50%);
   }
 }
+
+@property --av-desktop-ray-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* Paint desktop rays inside the chart, around the takeoff point. */
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .av-arena-flying .av-plot::before {
+    inset: 0;
+    width: auto;
+    aspect-ratio: auto;
+    transform: none;
+    background: repeating-conic-gradient(
+      from var(--av-desktop-ray-angle, 0deg) at 9.6% 87%,
+      #080e14 0deg 9deg,
+      #142029 9deg 18deg
+    );
+    animation: av-desktop-ray-turn 32s linear infinite;
+  }
+}
+
+@keyframes av-desktop-ray-turn {
+  from { --av-desktop-ray-angle: 0deg; }
+  to   { --av-desktop-ray-angle: 360deg; }
+}

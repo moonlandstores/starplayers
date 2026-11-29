@@ -44,8 +44,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
       <div className="av-arena-heading">
-        <span className="av-fun-badge">PRACTICE MODE</span>
-        <span className="av-demo-chip">₹ BALANCE SYNCED</span>
+          <span className="av-demo-chip">₹ BALANCE SYNCED</span>
       </div>
       <div className="av-plot">
         <svg viewBox="0 0 900 410" preserveAspectRatio="none" className="av-chart" aria-hidden="true">
