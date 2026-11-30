@@ -142,6 +142,146 @@ function attachAviatorSocket(io) {
   timer.unref?.();
 }
 
+// The same persisted round drives the socket and the authenticated cash APIs.
+function cashAviator({app,store,wrap,auth,rate}) {
+  const {cashWalletPath,debitGameEntry,settleGameEntry}=require('./game-wallet');
+  const current='aviatorClock/current';
+  let cached;
+  function schedule(roundId, streamId, start) {
+    const crash=sampleAviatorCrashPoint(), takeoff=start+AVIATOR_WAIT_MS;
+    // Match the first millisecond where aviatorCurve rounds up to crash.
+    const crossing=mult=>Math.max(0,Math.ceil(1000*Math.log(mult-0.005)/0.23));
+    const end=takeoff+Math.min(AVIATOR_MAX_FLIGHT_MS,crossing(crash));
+    return {roundId,streamId,start,takeoff,end,until:end+AVIATOR_CRASH_HOLD_MS,crash};
+  }
+  async function clock() {
+    if(cached && now()<cached.until) return cached;
+    cached=await store.tx(async t=>{
+      const old=await t.get(current), ts=now();
+      if(old && ts<old.until) return old;
+      const next=schedule((old?.roundId||0)+1,old?.streamId||crypto.randomUUID(),ts);
+      next.history=old?[{id:old.roundId,mult:old.crash},...old.history].slice(0,25):[];
+      t.set(current,next);
+      return next;
+    });
+    return cached;
+  }
+  function snapshot(r,ts) {
+    const phase=ts<r.takeoff?'waiting':ts<r.end?'flying':'crashed';
+    return {phase,roundId:r.roundId,streamId:r.streamId,serverNow:ts,serverTime:ts,
+      phaseStarted:phase==='waiting'?r.start:phase==='flying'?r.takeoff:r.end,
+      phaseEnds:phase==='waiting'?r.takeoff:phase==='flying'?r.takeoff+AVIATOR_MAX_FLIGHT_MS:r.until,
+      multiplier:phase==='waiting'?1:phase==='crashed'?r.crash:aviatorCurve((ts-r.takeoff)/1000),
+      crashPoint:phase==='crashed'?r.crash:null,
+      history:phase==='crashed'?[{id:r.roundId,mult:r.crash},...r.history].slice(0,25):r.history};
+  }
+  function identity(uid,roundId,panel) {
+    if(!Number.isSafeInteger(roundId)||roundId<1||![1,2].includes(panel)) throw fail(400,'Invalid round or panel');
+    const betId=roundId+'-'+panel;
+    return {playerId:uid,game:'aviator',roundId:String(roundId),betId};
+  }
+  const ticketPath=e=>'aviatorTickets/'+e.playerId+':'+e.betId;
+  const taskPath=e=>'aviatorPending/'+e.playerId+':'+e.betId;
+  const post=(name,fn)=>app.post('/api/cash/aviator/'+name,wrap(auth),rate(100,60000),wrap(async(req,res)=>{
+    res.json(await fn(req.player.id,req.body||{}));
+  }));
+  post('bet',async(uid,body)=>{
+    const e=identity(uid,body.roundId,body.panel);
+    const stakePaise=body.stakePaise, target=body.autoTargetHundredths??null;
+    if(!Number.isSafeInteger(stakePaise)||stakePaise<=0||
+        (target!==null&&(!Number.isSafeInteger(target)||target<=100))) throw fail(400,'Invalid stake or target');
+    await clock();
+    return store.tx(async t=>{
+      const [prior,r,u,settings]=await Promise.all([t.get(ticketPath(e)),t.get(current),t.get(userPath(uid)),t.get('settings/practice')]);
+      if(prior) {
+        if(prior.stakePaise!==stakePaise||prior.target!==target) throw fail(409,'Panel already used');
+        return prior.entryReceipt;
+      }
+      if(!u?.password||u.suspended||u.archived||!u.firstCashDeposit||settings?.games?.aviator===false)
+        throw fail(403,'Cash game unavailable');
+      if(r?.roundId!==body.roundId||now()>=r.takeoff) throw fail(409,'Betting closed');
+      const dueAt=target!==null && target<Math.round(r.crash*100)
+        ?r.takeoff+Math.ceil(1000*Math.log(target/100-0.005)/0.23):r.end;
+      const entryReceipt=await debitGameEntry(t,{...e,stakePaise,autoTargetHundredths:target});
+      t.set(ticketPath(e),{...e,stakePaise,target,dueAt,takeoff:r.takeoff,end:r.end,entryReceipt});
+      t.set(taskPath(e),{...e,dueAt});
+      t.set(cashWalletPath(uid)+'/aviator/panel'+body.panel,{ticket:ticketPath(e)});
+      return entryReceipt;
+    });
+  });
+  async function settle(e,manual) {
+    return store.tx(async t=>{
+      const ticket=await t.get(ticketPath(e));
+      if(!ticket) throw fail(404,'Bet not found');
+      if(ticket.receipt) return ticket.receipt;
+      const ts=now();
+      if(ts<ticket.takeoff || (!manual && ts<ticket.dueAt)) throw fail(409,'Settlement not due');
+      let multiplierHundredths;
+      if(ts>=ticket.dueAt && ticket.dueAt<ticket.end) multiplierHundredths=ticket.target;
+      else if(ts<ticket.end && manual) multiplierHundredths=Math.round(100*aviatorCurve((ts-ticket.takeoff)/1000));
+      const kind=multiplierHundredths?'payout':'loss';
+      const receipt=await settleGameEntry(t,{...e,kind,multiplierHundredths});
+      t.set(ticketPath(e),{...ticket,receipt});
+      if(kind==='payout') t.set(cashWalletPath(e.playerId)+'/aviator/lastPayout',receipt);
+      t.delete(taskPath(e));
+      return receipt;
+    });
+  }
+  post('cashout',(uid,b)=>settle(identity(uid,b.roundId,b.panel),true));
+  app.get('/api/cash/state',wrap(auth),wrap(async(req,res)=>{
+    const uid=req.player.id, wp=cashWalletPath(uid);
+    const panels=await Promise.all([1,2].map(async panel=>{
+      const ref=await store.get(wp+'/aviator/panel'+panel);
+      if(!ref)return null;
+      const ticket=await store.get(ref.ticket);
+      if(!ticket)return null;
+      let receipt=ticket.receipt;
+      if(!receipt && now()>=ticket.dueAt) receipt=await settle(ticket,false);
+      return {roundId:ticket.roundId,betId:ticket.betId,target:ticket.target,entryReceipt:ticket.entryReceipt,receipt:receipt||null};
+    }));
+    const [wallet,lastPayout]=await Promise.all([store.get(wp),store.get(wp+'/aviator/lastPayout')]);
+    res.json({cashPaise:wallet?.cashPaise??0,bonusPaise:wallet?.bonusPaise??0,heldPaise:wallet?.heldPaise??0,
+      panels,lastPayout:lastPayout||null,round:snapshot(await clock(),now())});
+  }));
+  app.get('/api/cash/history',wrap(auth),wrap(async(req,res)=>{
+    res.json(await store.list(cashWalletPath(req.player.id)+'/ledger',{limit:100,sort:'at'}));
+  }));
+  return function attach(io) {
+    let ticking=false,working=false, published='';
+    async function tick() {
+      if(ticking)return;
+      ticking=true;
+      try {
+        const r=await clock(), data={...snapshot(r,now()),playersOnline:io.engine?.clientsCount||0};
+        io.to('aviator:live:v2').emit('aviator:live:state',data);
+        const key=data.roundId+':'+data.phase;
+        if(published!==key){io.emit('aviator:state',data);published=key;}
+      } catch(err){console.error('Round clock:',err.message);} finally{ticking=false;}
+    }
+    async function drain() {
+      if(working)return;
+      working=true;
+      try {
+        const pending=await store.dueAviator(now());
+        await Promise.all(pending.map(ticket=>settle(ticket,false)));
+      } catch(err){console.error('Aviator settlement:',err.message);} finally{working=false;}
+    }
+    io.on('connection',socket=>{
+      async function watch(event) {
+        try {const r=await clock();socket.emit(event,{...snapshot(r,now()),playersOnline:io.engine?.clientsCount||0});}
+        catch(err){console.error('Round snapshot:',err.message);}
+      }
+      socket.on('aviator:live:watch',()=>{socket.join('aviator:live:v2');watch('aviator:live:state');});
+      socket.on('aviator:live:leave',()=>socket.leave('aviator:live:v2'));
+      socket.on('aviator:watch',()=>watch('aviator:state'));
+    });
+    const timers=[setInterval(tick,100),setInterval(drain,500)];
+    for(const timer of timers)timer.unref?.();
+    io.httpServer?.once('close',()=>timers.forEach(clearInterval));
+    tick();drain();
+  };
+}
+
 async function passwordHash(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   return `${salt}:${(await scrypt(password, salt, 64)).toString('hex')}`;
@@ -161,6 +301,7 @@ function firestoreStore() {
     : applicationDefault();
   const db = getFirestore(initializeApp({ credential }));
   return {
+    dueAviator: async ts => (await db.collection('aviatorPending').where('dueAt','<=',ts).limit(200).get()).docs.map(doc=>doc.data()),
     count: async (collection, { field, value }) =>
       (await db.collection(collection).where(field, '==', value).count().get()).data().count,
     list: async (collection, { field, value, limit = 100, sort } = {}) => {
@@ -276,7 +417,7 @@ function createApp({
     const session = await store.get(sessionPath(token));
     if (!session || session.expires <= now()) throw fail(401, 'Session expired');
     const u = await store.get(userPath(session.id));
-    if (!u || u.version !== session.version || !u.password || u.suspended) {
+    if (!u || u.version !== session.version || !u.password || u.suspended || u.archived) {
       throw fail(401, 'Session expired');
     }
     req.player = u;
@@ -374,7 +515,7 @@ function createApp({
 
   app.use('/api/admin', wrap(adminAuth));
   app.get('/api/health', (_, res) =>
-    res.json({ ok: true, mode: 'practice', realMoney: false, minPasswordLength })
+    res.json({ ok: true, mode: cashEnabled ? 'cash-enabled' : 'practice', realMoney: cashEnabled, minPasswordLength })
   );
 
   app.post(
@@ -541,6 +682,11 @@ function createApp({
   );
 
   const isLocalOrigin = localReset && !secure && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const cashEnabled = process.env.CASH_WALLET_ENABLED === 'true' && typeof store.dueAviator === 'function';
+  if (cashEnabled) {
+    require('./access-pass').cashDepositRoutes({app,store,auth,wrap,rate});
+    app.locals.attachCashAviator = cashAviator({app,store,auth,wrap,rate});
+  }
   const { isAdmin, isSuperAdmin } = adminRoutes({
     app,
     store,
@@ -551,6 +697,7 @@ function createApp({
     adminEmails,
     verifyOwnerPassword: owner.verify,
     localReset: isLocalOrigin,
+    cashEnabled,
     verifyPassword: checkPassword,
     passwordHash,
   });
@@ -651,7 +798,7 @@ if (require.main === module) {
     if (typeof app.locals.attachBoardLiveSocket === 'function') {
       app.locals.attachBoardLiveSocket(io);
     }
-    attachAviatorSocket(io);
+    (app.locals.attachCashAviator || attachAviatorSocket)(io);
 
     const port = Number(process.env.PORT) || 5001;
     server.listen(port, local ? '127.0.0.1' : '0.0.0.0', () =>

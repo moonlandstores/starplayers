@@ -2,9 +2,62 @@
 const {randomUUID}=require('node:crypto');
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const path=id=>'testWithdrawals/'+id;
-function routes({app,store,wrap,aut,staffAuth,adm,rate,audit}){
+function routes({app,store,wrap,aut,staffAuth,adm,rate,audit,cashEnabled=false}){
+ if(cashEnabled) cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit});
  app.get('/api/practice/withdrawals',aut,wrap(async(req,res)=>res.json(await store.list('testWithdrawals',{field:'playerId',value:req.player.id,limit:100,sort:'at'}))));
  app.post('/api/practice/withdrawals',aut,rate(10,60000),wrap(async(req,res)=>{const {amount,requestId}=req.body;if(!Number.isSafeInteger(amount)||amount<1||amount>100000||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId))throw fail(400,'Invalid sample request');const id=requestId;const result=await store.tx(async t=>{const prior=await t.get(path(id));if(prior){if(prior.playerId!==req.player.id||prior.amount!==amount)throw fail(409,'Request ID already used');return prior;}const row={id,playerId:req.player.id,amount,state:'pending',at:Date.now(),account:'Sample account • 3456'};t.set(path(id),row);return row;});res.json(result);}));
  app.post('/api/admin/withdrawal',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{const {id,decision}=req.body;const reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id)||!['approved','rejected'].includes(decision)||(decision==='rejected'&&!reason))throw fail(400,'Select decision and provide rejection reason');const result=await store.tx(async t=>{const d=await t.get(path(id));if(!d)throw fail(404,'Sample request not found');if(d.playerId===req.player.id)throw fail(403,'Another admin must review your own request');if(d.state!=='pending'){if(d.state===decision)return d;throw fail(409,'Decision already recorded');}const row={...d,state:decision,reason:decision==='rejected'?reason:'',reviewedAt:Date.now(),reviewedBy:req.player.id};t.set(path(id),row);audit(t,req.player.id,'sample_withdrawal_'+decision,{target:id,reason:row.reason});return row;});res.json(result);}));
 }
 module.exports={routes};
+
+function cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit}) {
+  const {cashWalletPath} = require('./game-wallet');
+  const {cashAmount} = require('./access-pass');
+  const valid = id => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id);
+  app.post('/api/cash/withdrawals', aut, rate(10,60000), wrap(async(req,res)=>{
+    const {requestId:id,amount,accountNumber,ifsc} = req.body || {};
+    if (!valid(id) || !Number.isSafeInteger(amount) || amount<1 || amount>100000 ||
+        typeof accountNumber!=='string' || !/^\d{9,18}$/.test(accountNumber) ||
+        typeof ifsc!=='string' || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))
+      throw fail(400,'Invalid withdrawal or bank account');
+    const uid=req.player.id, path='cashWithdrawals/'+id, wp=cashWalletPath(uid);
+    const row=await store.tx(async t=>{
+      const [prior,bank,wallet]=await Promise.all([t.get(path),t.get('cashWithdrawalBanks/'+id),t.get(wp)]);
+      if(prior) {
+        if(prior.playerId!==uid || prior.amount!==amount || bank?.accountNumber!==accountNumber || bank?.ifsc!==ifsc)
+          throw fail(409,'Request ID already used');
+        return prior;
+      }
+      const paise=amount*100, cashPaise=cashAmount(wallet,'cashPaise',-paise);
+      const row={id,playerId:uid,amount,state:'pending',at:Date.now()};
+      t.set(wp,{...wallet,cashPaise,heldPaise:cashAmount(wallet,'heldPaise',paise)});
+      t.set(wp+'/ledger/hold:'+id,{kind:'withdrawal_hold',deltaPaise:-paise,balanceAfterPaise:cashPaise,at:row.at});
+      t.set('cashWithdrawalBanks/'+id,{playerId:uid,accountNumber,ifsc});
+      t.set(path,row);
+      return row;
+    });
+    res.json(row);
+  }));
+  app.post('/api/admin/cash-withdrawal',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
+    const {id,decision}=req.body || {};
+    const reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';
+    if(!valid(id)||!['approved','rejected'].includes(decision)||(decision==='rejected'&&!reason))
+      throw fail(400,'Invalid decision');
+    res.json(await store.tx(async t=>{
+      const path='cashWithdrawals/'+id, row=await t.get(path);
+      if(!row) throw fail(404,'Withdrawal not found');
+      if(row.playerId===req.player.id) throw fail(403,'Another admin must review');
+      if(row.state===decision) return row;
+      if(row.state!=='pending') throw fail(409,'Decision already recorded');
+      const wp=cashWalletPath(row.playerId), wallet=await t.get(wp), paise=row.amount*100;
+      const released=decision==='rejected'?paise:0;
+      const cashPaise=cashAmount(wallet,'cashPaise',released), at=Date.now();
+      t.set(wp,{...wallet,cashPaise,heldPaise:cashAmount(wallet,'heldPaise',-paise)});
+      t.set(wp+'/ledger/withdrawal:'+id,{kind:'withdrawal_'+decision,deltaPaise:released,heldDeltaPaise:-paise,balanceAfterPaise:cashPaise,at});
+      const receipt={...row,state:decision,reason,reviewedBy:req.player.id,reviewedAt:at};
+      t.set(path,receipt);
+      audit(t,req.player.id,'cash_withdrawal_'+decision,{target:id,amount:row.amount});
+      return receipt;
+    }));
+  }));
+}

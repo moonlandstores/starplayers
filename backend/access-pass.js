@@ -70,3 +70,67 @@ function accessRoutes({app,store,auth,wrap,rate,local}) {
   });
 }
 module.exports = {hasAccess,accessRoutes};
+// Submitted UTRs are pending until a staff member verifies the bank receipt.
+const {cashWalletPath} = require('./game-wallet');
+function cashAmount(account, key, delta) {
+  const old = account?.[key] ?? 0;
+  const value = old + delta;
+  if (!Number.isSafeInteger(old) || old < 0 || !Number.isSafeInteger(value) || value < 0)
+    throw fail(409, 'Insufficient funds or invalid wallet balance');
+  return value;
+}
+function cashDepositRoutes({app, store, wrap, auth, rate}) {
+  app.post('/api/cash/deposits', wrap(auth), rate(20,60000), wrap(async (req,res) => {
+    const {amount, utr} = req.body || {};
+    if (!Number.isSafeInteger(amount) || amount < 200 || amount > 100000 ||
+        typeof utr !== 'string' || !/^\d{12}$/.test(utr)) throw fail(400,'Enter amount and 12-digit UTR');
+    const id = 'UPI-' + utr;
+    const path = 'cashDeposits/' + id;
+    const playerId = req.player.id;
+    const row = await store.tx(async t => {
+      const old = await t.get(path);
+      if (old) {
+        if (old.playerId !== playerId || old.amount !== amount) throw fail(409,'UTR already submitted');
+        return old;
+      }
+      const payment = await t.get('settings/testPayment');
+      if (payment?.enabled === false) throw fail(409,'Deposits paused');
+      const row = {id, playerId, amount, utr, state:'pending', at:Date.now()};
+      t.set(path,row);
+      return row;
+    });
+    res.json(row);
+  }));
+}
+async function reviewDeposit(t, id, actor, decision, reason) {
+  const path = 'cashDeposits/' + id;
+  const d = await t.get(path);
+  if (!d) throw fail(404,'Deposit not found');
+  if (actor === d.playerId) throw fail(403,'Another admin must review');
+  if (d.state === decision) return d;
+  if (d.state !== 'pending') throw fail(409,'Decision already recorded');
+  const row = {...d,state:decision,reviewedAt:Date.now(),reviewedBy:actor,reason};
+  if (decision === 'approved') {
+    const uid = d.playerId, wp = cashWalletPath(uid);
+    const [u,wallet,settings] = await Promise.all([t.get('players/'+uid),t.get(wp),t.get('settings/practice')]);
+    if (!u?.password || u.suspended || u.archived) throw fail(409,'Player unavailable');
+    const refId = !u.firstCashDeposit && settings?.referrals !== false && u.referrerId !== uid && u.referrerId;
+    const ref = refId && await t.get('players/'+refId);
+    const bonus = ref?.password && !ref.archived && !ref.suspended ? 15000 : 0;
+    const refWallet = bonus ? await t.get(cashWalletPath(refId)) : null;
+    const amountPaise = d.amount * 100;
+    const cashPaise = cashAmount(wallet,'cashPaise',amountPaise);
+    t.set(wp,{...wallet,cashPaise,bonusPaise:cashAmount(wallet,'bonusPaise',bonus)});
+    t.set(wp+'/ledger/deposit:'+id,{kind:'deposit',deltaPaise:amountPaise,balanceAfterPaise:cashPaise,at:row.reviewedAt});
+    if (bonus) {
+      const rp = cashWalletPath(refId);
+      t.set(rp,{...refWallet,cashPaise:cashAmount(refWallet,'cashPaise',0),bonusPaise:cashAmount(refWallet,'bonusPaise',bonus)});
+      for (const p of [wp,rp]) t.set(p+'/ledger/bonus:'+id,{kind:'referral',bonusDeltaPaise:bonus,at:row.reviewedAt});
+    }
+    t.set('players/'+uid,{...u,firstCashDeposit:u.firstCashDeposit || id, accessGrant:'deposit', activated:true,freeGameUnlocked:true});
+    row.bonusPaise = bonus;
+  }
+  t.set(path,row);
+  return row;
+}
+Object.assign(module.exports,{cashDepositRoutes,reviewDeposit,cashAmount});
