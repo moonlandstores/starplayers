@@ -164,6 +164,24 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
   );
 }
 
+function RoundSpinner() {
+  const icon = useRef(null);
+  useLayoutEffect(() => {
+    const image = icon.current;
+    const start = performance.now();
+    let frame;
+    function spin(now) {
+      const degrees = ((now - start) % 1400) * 360 / 1400;
+      image.style.transform = `rotate(${degrees}deg)`;
+      frame = requestAnimationFrame(spin);
+    }
+    spin(start);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <img ref={icon} className="av-wait-spinner" src={spinnerUrl} alt=""
+    style={{ display: 'block', transformOrigin: '50% 50%', willChange: 'transform', transition: 'none' }} />;
+}
+
 function FlightStage({ state, timeLeft, syncedNow }) {
   const [desktop, setDesktop] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
@@ -219,8 +237,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         <FlightArtwork key={state.roundId} flying={flying} crashed={crashed} startedAt={state.phaseStarted} serverNow={syncedNow} />
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
-            <img className="av-wait-spinner" src={spinnerUrl} alt=""
-              style={{ transform: `rotate(${((syncedNow - state.phaseStarted) % 1800) / 5}deg)` }} />
+            <RoundSpinner />
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
             <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
           </div>
@@ -245,7 +262,30 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   );
 }
 
+function parseAutoTarget(text) {
+  const normalized = text.trim().replace(',', '.');
+  if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return null;
+  const value = Number(normalized);
+  return value >= 1.01 && value <= 100 ? value : null;
+}
+
 function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedNow }) {
+  const [targetDraft, setTargetDraft] = useState(null);
+  const [showTargetError, setShowTargetError] = useState(false);
+  const targetText = targetDraft ?? String(panel.autoTarget);
+  const target = parseAutoTarget(targetText);
+
+  function commitTarget() {
+    if (targetDraft === null) return;
+    if (target === null) {
+      setShowTargetError(true);
+      return;
+    }
+    onAction({ type: 'SET_AUTO_TARGET', id: panel.id, value: target });
+    setTargetDraft(null);
+    setShowTargetError(false);
+  }
+
   const [amountInput, setAmountInput] = useState(String(panel.amount));
   useEffect(() => {
     setAmountInput(String(panel.amount));
@@ -276,10 +316,12 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
         : lost && phase === 'crashed'
           ? 'Wait for next round'
           : `₹${formatCredits(panel.amount)}`;
-  const disabled = !connected || cashed || (lost && phase === 'crashed');
+  const disabled = !connected || cashed || (lost && phase === 'crashed') ||
+    (panel.autoMode && !queued && !active && target === null);
 
   function clickAction() {
     if (disabled) return;
+    if (panel.autoMode && !queued && !active) commitTarget();
     onAction({ type: queued ? 'CANCEL' : active ? 'CASH_OUT' : 'PLACE', id: panel.id, now: syncedNow });
     if (!queued && !active) play('tap');
   }
@@ -340,14 +382,24 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
             Auto cash out{' '}
             <input
               aria-label={`Panel ${panel.id + 1} auto cashout multiplier`}
-              type="number"
-              min="1.01"
-              max="100"
-              step=".01"
-              value={panel.autoTarget}
-              onChange={(e) => onAction({ type: 'SET_AUTO_TARGET', id: panel.id, value: e.target.value })}
+              type="text"
+              inputMode="decimal"
+              value={targetText}
+              aria-invalid={showTargetError && target === null}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => {
+                setTargetDraft(e.currentTarget.value);
+                setShowTargetError(false);
+              }}
+              onBlur={commitTarget}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
             />
             x
+            {showTargetError && target === null && (
+              <small role="alert">Enter 1.01–100 with up to 2 decimal places.</small>
+            )}
           </label>
           <label className="av-repeat">
             <input
