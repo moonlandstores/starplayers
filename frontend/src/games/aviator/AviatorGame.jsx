@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from 
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
+import spinnerUrl from './assets/images/round-spinner.png';
 import planeUrl from './assets/images/plane-red.png';
 import logoUrl from './assets/images/aviator-logo.png';
 import './AviatorGame.css';
@@ -25,6 +26,8 @@ function SoundIcon({ muted = false }) {
     </svg>
   );
 }
+
+const LOBBY_DISPLAY_BASE = 813;
 
 function flightGlow(multiplier) {
   if (multiplier >= 15) return '#22d875';
@@ -184,13 +187,11 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="0" stopColor="#ff1148" stopOpacity=".68" />
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
-            <radialGradient id="avMultiplierGlow" cx="50%" cy="48%" r="44%" style={{
-              color: flightGlow(state.multiplier),
-              transition: 'color 450ms ease',
-            }}>
-              <stop offset="0" stopColor="currentColor" stopOpacity=".74" />
-              <stop offset=".43" stopColor="currentColor" stopOpacity=".38" />
-              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            <radialGradient id="avMultiplierGlow" cx="50%" cy="48%" r="44%">
+              {[['0', '.74'], ['.43', '.38'], ['1', '0']].map(([offset, opacity]) => (
+                <stop key={offset} offset={offset} stopOpacity={opacity}
+                  style={{ stopColor: flightGlow(state.multiplier), transition: 'stop-color 1.4s ease-in-out' }} />
+              ))}
             </radialGradient>
           </defs>
           {desktop && flying && (
@@ -215,13 +216,13 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
             <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
+            <img className="av-wait-spinner" src={spinnerUrl} alt="" />
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
             <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
           </div>
         )}
         {flying && (
           <div className="av-center-state av-multiplier">
-            <span className="av-multiplier-label">LIVE MULTIPLIER</span>
             <strong>{state.multiplier.toFixed(2)}<span>x</span></strong>
           </div>
         )}
@@ -472,7 +473,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
       serverOffsetRef.current = round.serverNow - Date.now();
       setSyncedNow(round.serverNow);
       dispatch({ type: 'SYNC_SERVER', round });
-      setSharedPlayers(round.playersOnline || 0);
+      setSharedPlayers(Math.max(0, Math.trunc(Number(round.playersOnline) || 0)));
       setSharedConnected(true);
     };
     socket.on('connect', watch);
@@ -567,6 +568,13 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
 
   return (
     <div className="av-root">
+      <style>{`
+        .av-root .av-wait-spinner { width: clamp(34px, 7vw, 64px); aspect-ratio: 1; object-fit: contain; flex: none; }
+        @keyframes av-wait-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: no-preference) {
+          .av-root .av-wait-spinner { animation: av-wait-spin 1.8s linear infinite; }
+        }
+      `}</style>
       <div className="av-app">
         <header className="av-header">
           <div className="av-brand">
@@ -612,7 +620,8 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
           </div>
           <aside className="av-side">
             <div className="av-aside-card">
-              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${sharedPlayers} ONLINE` : 'CONNECTING'}</small></div>
+              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${LOBBY_DISPLAY_BASE + sharedPlayers} TOTAL` : 'CONNECTING'}</small></div>
+              {sharedConnected && <small>{LOBBY_DISPLAY_BASE} base + {sharedPlayers} online</small>}
               <div className="av-large-mult">{state.multiplier.toFixed(2)}<small>x</small></div>
               <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
