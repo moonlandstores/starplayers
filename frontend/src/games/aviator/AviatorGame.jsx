@@ -70,18 +70,19 @@ function drawFlight(seconds, image, lines, fill) {
   image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 1.8 * cruise * Math.cos(t * 0.78)}deg)`;
 }
 
-function flyAway(image) {
+function flyAway(image, finish) {
   const startX = parseFloat(image.style.left);
-  const startY = parseFloat(image.style.top);
+  const distanceX = (130 - startX) * image.parentElement.clientWidth / 100;
+  const distanceY = -(130 - startX) * 0.45 * image.parentElement.clientHeight / 100;
+  const pose = image.style.transform;
   const origin = performance.now();
   let frame;
   function advance(now) {
     const progress = Math.min(1, Math.max(0, (now - origin) / 420));
     const distance = progress * (0.55 + 0.45 * progress);
-    image.style.left = `${startX + (130 - startX) * distance}%`;
-    image.style.top = `${startY - (130 - startX) * 0.45 * distance}%`;
+    image.style.transform = `translate3d(${distanceX * distance}px, ${distanceY * distance}px, 0) ${pose}`;
     if (progress < 1) frame = requestAnimationFrame(advance);
-    else image.style.visibility = 'hidden';
+    else finish();
   }
   advance(origin);
   return () => cancelAnimationFrame(frame);
@@ -93,21 +94,22 @@ const bladeMask = 'M128 8H146V31H131L128 25Z M133 42H146V66H133Z';
 function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
   const plane = useRef(null);
   const wasFlying = useRef(false);
+  const [departed, setDeparted] = useState(false);
   const trail = useRef(null);
   const fill = useRef(null);
   const latestTime = useRef(serverNow);
   useLayoutEffect(() => { latestTime.current = serverNow; }, [serverNow]);
   useLayoutEffect(() => {
     const image = plane.current;
+    if (crashed) {
+      // A viewer joining after the result should see only the final multiplier.
+      if (wasFlying.current && image) return flyAway(image, () => setDeparted(true));
+      setDeparted(true);
+      return;
+    }
     const lines = trail.current.children;
     const area = fill.current;
     const draw = (seconds) => drawFlight(seconds, image, lines, area);
-    if (crashed) {
-      // A viewer joining after the result should see only the final multiplier.
-      if (wasFlying.current) return flyAway(image);
-      image.style.visibility = 'hidden';
-      return;
-    }
     wasFlying.current = flying;
     image.style.visibility = 'visible';
     if (!flying) {
@@ -128,15 +130,16 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
 
   return (
     <>
-      <svg style={{ visibility: crashed ? 'hidden' : 'visible', position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, pointerEvents: 'none' }} viewBox="0 0 900 410" preserveAspectRatio="none" aria-hidden="true">
+      {!crashed && <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, pointerEvents: 'none' }} viewBox="0 0 900 410" preserveAspectRatio="none" aria-hidden="true">
         <path ref={fill} fill="url(#avTrailRed)" />
         <g ref={trail} fill="none" strokeLinecap="round">
           <path stroke="#fa1042" strokeWidth="12" opacity=".24" />
           <path stroke="#ff144c" strokeWidth="6" />
         </g>
-      </svg>
-      <svg ref={plane} className="av-plane" viewBox="0 0 150 74" aria-hidden="true"
-        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2, aspectRatio: '150 / 74' }}>
+      </svg>}
+      {!(crashed && departed) && <div ref={plane} className="av-plane" aria-hidden="true"
+        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2, filter: 'none', willChange: 'transform', aspectRatio: '150 / 74' }}>
+        <svg viewBox="0 0 150 74" style={{ width: '100%', height: '100%', display: 'block' }}>
         <defs>
           <clipPath id="av-propeller-blades"><path d={bladeMask} /></clipPath>
           <clipPath id="av-propeller-body">
@@ -155,7 +158,8 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
             </g>
           </g>
         </g>
-      </svg>
+        </svg>
+      </div>}
     </>
   );
 }
@@ -215,8 +219,8 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         <FlightArtwork key={state.roundId} flying={flying} crashed={crashed} startedAt={state.phaseStarted} serverNow={syncedNow} />
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
-            <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
-            <img className="av-wait-spinner" src={spinnerUrl} alt="" />
+            <img className="av-wait-spinner" src={spinnerUrl} alt=""
+              style={{ transform: `rotate(${((syncedNow - state.phaseStarted) % 1800) / 5}deg)` }} />
             <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
             <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
           </div>
@@ -570,10 +574,6 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     <div className="av-root">
       <style>{`
         .av-root .av-wait-spinner { width: clamp(34px, 7vw, 64px); aspect-ratio: 1; object-fit: contain; flex: none; }
-        @keyframes av-wait-spin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: no-preference) {
-          .av-root .av-wait-spinner { animation: av-wait-spin 1.8s linear infinite; }
-        }
       `}</style>
       <div className="av-app">
         <header className="av-header">
@@ -621,7 +621,6 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
           <aside className="av-side">
             <div className="av-aside-card">
               <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${LOBBY_DISPLAY_BASE + sharedPlayers} TOTAL` : 'CONNECTING'}</small></div>
-              {sharedConnected && <small>{LOBBY_DISPLAY_BASE} base + {sharedPlayers} online</small>}
               <div className="av-large-mult">{state.multiplier.toFixed(2)}<small>x</small></div>
               <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
