@@ -219,13 +219,13 @@ function FlightStage({ state, timeLeft, syncedNow }) {
             </radialGradient>
           </defs>
           {desktop && flying && (
-            <g aria-hidden="true">
+            <g className="av-takeoff-reveal" aria-hidden="true">
               <rect width="900" height="410" fill="#080e14" />
               <path d={desktopRayPath(elapsed)} fill="#142029" />
             </g>
           )}
           {flying && (
-            <rect width="900" height="410" fill="url(#avMultiplierGlow)" />
+            <rect className="av-takeoff-reveal" width="900" height="410" fill="url(#avMultiplierGlow)" />
           )}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
@@ -252,7 +252,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
           </div>
         )}
         {flying && (
-          <div className="av-center-state av-multiplier">
+          <div className="av-center-state av-multiplier av-takeoff-reveal">
             <strong>{state.multiplier.toFixed(2)}<span>x</span></strong>
           </div>
         )}
@@ -406,9 +406,6 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
               }}
             />
             x
-            {showTargetError && target === null && (
-              <small role="alert">Enter 1.01–100 with up to 2 decimal places.</small>
-            )}
           </label>
           <label className="av-repeat">
             <input
@@ -418,6 +415,9 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
             />{' '}
             Repeat next rounds
           </label>
+            {showTargetError && target === null && (
+              <small role="alert">Enter 1.01–100 with up to 2 decimal places.</small>
+            )}
         </div>
       )}
       <div className="av-bet-foot">
@@ -501,7 +501,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const lastStatuses = useRef(state.bets.map((b) => b.status));
   const lastSyncedCredits = useRef(state.credits);
   const playedCountdown = useRef(-1);
-  const serverOffsetRef = useRef(0);
+  const clockAnchor = useRef(null);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
 
@@ -535,8 +535,15 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     const onDisconnect = () => setSharedConnected(false);
     const onState = (round) => {
       if (!round?.streamId || !Number.isFinite(round.serverNow)) return;
-      serverOffsetRef.current = round.serverNow - Date.now();
-      setSyncedNow(round.serverNow);
+      const previous = clockAnchor.current;
+      const local = performance.now();
+      if (previous && previous.stream === round.streamId && round.serverNow < previous.packet) return;
+      const predicted = previous ? previous.server + local - previous.local : round.serverNow;
+      const server = previous && previous.stream === round.streamId
+        ? Math.max(predicted, round.serverNow)
+        : round.serverNow;
+      clockAnchor.current = { server, local, packet: round.serverNow, stream: round.streamId };
+      setSyncedNow(server);
       dispatch({ type: 'SYNC_SERVER', round });
       setSharedPlayers(Math.max(0, Math.trunc(Number(round.playersOnline) || 0)));
       setSharedConnected(true);
@@ -564,8 +571,8 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     const loop = (perfNow) => {
       if (perfNow - lastTick >= 40) {
         lastTick = perfNow;
-        const now = Date.now() + serverOffsetRef.current;
-        setSyncedNow(now);
+        const anchor = clockAnchor.current;
+        if (anchor) setSyncedNow(anchor.server + Math.max(0, perfNow - anchor.local));
 
       }
       rafId = window.requestAnimationFrame(loop);
@@ -634,6 +641,33 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   return (
     <div className="av-root">
       <style>{`
+        @keyframes av-takeoff-reveal { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: no-preference) {
+          .av-root .av-takeoff-reveal, .av-root .av-ready {
+            animation: av-takeoff-reveal 180ms ease-out both;
+          }
+        }
+        @media (max-width: 760px) {
+          .av-root .av-auto-options {
+            display: grid;
+            grid-template-columns: max-content max-content;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            padding-inline: 6px;
+          }
+          .av-root .av-auto-options label { gap: 4px; font-size: 11px; }
+          .av-root .av-auto-options input[inputmode="decimal"] {
+            box-sizing: border-box;
+            width: 50px;
+            min-width: 0;
+            height: 30px;
+            padding: 2px 4px;
+            font-size: 16px;
+          }
+          .av-root .av-repeat input { width: 15px; height: 15px; margin: 0; }
+          .av-root .av-auto-options [role="alert"] { grid-column: 1 / -1; }
+        }
         .av-root .av-wait-spinner { width: clamp(34px, 7vw, 64px); aspect-ratio: 1; object-fit: contain; flex: none; }
       `}</style>
       <div className="av-app">
