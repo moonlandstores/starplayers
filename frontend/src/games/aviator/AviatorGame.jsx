@@ -26,6 +26,13 @@ function SoundIcon({ muted = false }) {
   );
 }
 
+function flightGlow(multiplier) {
+  if (multiplier >= 15) return '#22d875';
+  if (multiplier >= 10) return '#fa2144';
+  if (multiplier >= 2) return '#9338db';
+  return '#309cd8';
+}
+
 function desktopRayPath(seconds) {
   const step = Math.PI / 10;
   const offset = seconds * Math.PI / 15;
@@ -177,12 +184,12 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="0" stopColor="#ff1148" stopOpacity=".68" />
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
-            <radialGradient id="avMultiplierGlow" style={{
-              color: state.multiplier >= 15 ? '#22d875' : state.multiplier >= 10 ? '#fa2144' : '#248aff',
+            <radialGradient id="avMultiplierGlow" cx="50%" cy="48%" r="44%" style={{
+              color: flightGlow(state.multiplier),
               transition: 'color 450ms ease',
             }}>
-              <stop offset="0" stopColor="currentColor" stopOpacity=".68" />
-              <stop offset=".55" stopColor="currentColor" stopOpacity=".30" />
+              <stop offset="0" stopColor="currentColor" stopOpacity=".74" />
+              <stop offset=".43" stopColor="currentColor" stopOpacity=".38" />
               <stop offset="1" stopColor="currentColor" stopOpacity="0" />
             </radialGradient>
           </defs>
@@ -193,12 +200,7 @@ function FlightStage({ state, timeLeft, syncedNow }) {
             </g>
           )}
           {flying && (
-            <rect width="900" height="410" fill="url(#avMultiplierGlow)"
-              style={{
-                opacity: state.multiplier >= 5 ? 1 : 0,
-                transition: 'opacity 450ms ease',
-              }}
-            />
+            <rect width="900" height="410" fill="url(#avMultiplierGlow)" />
           )}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
