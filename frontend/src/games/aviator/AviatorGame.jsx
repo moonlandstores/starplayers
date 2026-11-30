@@ -77,6 +77,9 @@ function flyAway(image) {
   return () => cancelAnimationFrame(frame);
 }
 
+// Blade bounds in the 150 x 74 side-view sprite. The nose hub stays on the fuselage.
+const bladeMask = 'M128 8H146V31H131L128 25Z M133 42H146V66H133Z';
+
 function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
   const plane = useRef(null);
   const wasFlying = useRef(false);
@@ -122,8 +125,27 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
           <path stroke="#ff144c" strokeWidth="6" />
         </g>
       </svg>
-      <img ref={plane} className="av-plane" src={planeUrl} alt=""
-        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2 }} />
+      <svg ref={plane} className="av-plane" viewBox="0 0 150 74" aria-hidden="true"
+        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2, aspectRatio: '150 / 74' }}>
+        <defs>
+          <clipPath id="av-propeller-blades"><path d={bladeMask} /></clipPath>
+          <clipPath id="av-propeller-body">
+            <path clipRule="evenodd" d={`M0 0H150V74H0Z ${bladeMask}`} />
+          </clipPath>
+        </defs>
+        <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-body)" />
+        <g transform="translate(135 36.5) rotate(-9)">
+          <g>
+            {(flying || crashed) && (
+              <animateTransform attributeName="transform" type="scale" dur="0.34s" repeatCount="indefinite"
+                values="1 1;1 .707;1 0;1 -.707;1 -1;1 -.707;1 0;1 .707;1 1" />
+            )}
+            <g transform="rotate(9) translate(-135 -36.5)">
+              <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-blades)" />
+            </g>
+          </g>
+        </g>
+      </svg>
     </>
   );
 }
