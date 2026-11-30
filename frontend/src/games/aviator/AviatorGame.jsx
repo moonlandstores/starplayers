@@ -195,6 +195,8 @@ function FlightStage({ state, timeLeft, syncedNow }) {
   }, []);
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
+  const waitDuration = state.phaseEnds - state.phaseStarted;
+  const waitFraction = waitDuration > 0 ? Math.min(1, Math.max(0, timeLeft * 1000 / waitDuration)) : 0;
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
@@ -238,8 +240,15 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
             <RoundSpinner />
-            <div className="av-ready-seconds">{Math.ceil(timeLeft)}<span>s</span></div>
-            <div className="av-progress"><span style={{ width: `${Math.min(100, Math.max(0, (timeLeft / 5.9) * 100))}%` }} /></div>
+            <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
+            <div className="av-progress" role="progressbar" aria-label="Time until takeoff"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(waitFraction * 100)}
+              aria-valuetext={`${Math.ceil(timeLeft)} seconds remaining`}
+              style={{ width: 'min(190px, 60%)', height: 6, background: '#344b75', border: 0 }}>
+              <span style={{ width: '100%', transformOrigin: 'left center',
+                transform: `scaleX(${waitFraction})`, transition: 'transform 80ms linear',
+                background: '#ff3059' }} />
+            </div>
           </div>
         )}
         {flying && (
