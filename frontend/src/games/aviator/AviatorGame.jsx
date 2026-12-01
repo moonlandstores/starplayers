@@ -1,6 +1,6 @@
 import {api,readCashState} from '../../practice.js';
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { aviatorReducer, formatCredits, liveMultiplier, makeInitialState } from './aviatorEngine.js';
+import { aviatorReducer, formatCredits, liveMultiplier, makeInitialState, msForMultiplier } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
 import spinnerUrl from './assets/images/round-spinner.png';
@@ -68,16 +68,26 @@ function takeoffProgress(seconds) {
     + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
 }
 
+// The plane climbs to the top exactly when the multiplier reaches CLIMB_TARGET_X,
+// then cruises with a cosine wave (down and back up) for the rest of the flight.
+const CLIMB_TARGET_X = 2;          // top of the climb at 2.00x
+const CRUISE_WAVE_UNITS = 96;      // how far the wave dips, in SVG units (viewBox height 410)
+const CRUISE_WAVE_PERIOD_S = 8;    // one full down-and-up cycle, in seconds
+// Climb time comes from the same curve as the multiplier (msForMultiplier),
+// so the plane is always at the top at 2.00x, whatever K_PER_MS is.
+const CLIMB_SECONDS = msForMultiplier(CLIMB_TARGET_X) / 1000;
+
 function drawFlight(seconds, image, lines, fill, maxTravel) {
   const t = Math.max(0, seconds);
-  // Normalized displacement from the reference takeoff, sampled once a second.
+  // The 8-sample takeoff profile is squeezed into CLIMB_SECONDS.
   // Hermite interpolation keeps velocity continuous between samples.
-  const progress = takeoffProgress(t);
-  const cruiseAngle = Math.max(0, t - 8) * Math.PI / 4;
+  const progress = takeoffProgress((t / CLIMB_SECONDS) * 8);
+  // Cosine wave starts at 0 exactly at the top, so there is no jump: 0 → 1 → 0 …
+  const cruiseAngle = (Math.max(0, t - CLIMB_SECONDS) * 2 * Math.PI) / CRUISE_WAVE_PERIOD_S;
   const dip = (1 - Math.cos(cruiseAngle)) / 2;
   const dx = maxTravel * (progress + 0.075 * dip);
   const x = 86 + dx;
-  const y = 357 - 273 * progress + 96 * dip;
+  const y = 357 - 273 * progress + CRUISE_WAVE_UNITS * dip;
   const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
