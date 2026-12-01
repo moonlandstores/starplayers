@@ -1,4 +1,4 @@
-import { api, readCashState } from '../../practice.js';
+import {api,readCashState} from '../../practice.js';
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { aviatorReducer, formatCredits, liveMultiplier, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
@@ -14,17 +14,7 @@ function multColor(v) {
 
 function SoundIcon({ muted = false }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M11 5 6 9H3v6h3l5 4V5Z" />
       {muted ? (
         <path d="m16 9 5 6m0-6-5 6" />
@@ -48,75 +38,58 @@ function flightColorBand(multiplier) {
   return multiplier >= 2 ? 1 : 0;
 }
 
-function desktopRayPath(seconds, speedFactor = 1) {
+function desktopRayPath(seconds) {
   const step = Math.PI / 10;
-  const offset = seconds * (Math.PI / 15) * speedFactor;
+  const offset = seconds * Math.PI / 15;
   const edge = (angle) => {
     const x = 86 + 1000 * Math.cos(angle);
     const y = 357 + 1000 * Math.sin(angle);
-    return `${x.toFixed(2)} ${y.toFixed(2)}`;
+    return x.toFixed(2) + ' ' + y.toFixed(2);
   };
   const wedges = [];
   for (let i = 0; i < 20; i++) {
     const start = offset + i * step;
-    wedges.push(`M86 357 L${edge(start)} L${edge(start + step / 2)} Z`);
+    wedges.push('M86 357 L' + edge(start) + ' L' + edge(start + step / 2) + ' Z');
   }
   return wedges.join(' ');
 }
 
-function smoothStep(u) {
-  const x = Math.min(1, Math.max(0, u));
-  return x * x * (3 - 2 * x);
+// The trail and the airplane share a clock and a single quadratic arc.
+const takeoffSamples = [0, .205, .41, .585, .73, .845, .925, .98, 1];
+function takeoffProgress(seconds) {
+  if (seconds >= 8) return 1;
+  const t = Math.max(0, seconds);
+  const i = Math.floor(t), u = t - i;
+  const samples = takeoffSamples;
+  const left = samples[i], right = samples[i + 1];
+  const fromSlope = i === 0 ? samples[1] : (right - samples[i - 1]) / 2;
+  const toSlope = i === 7 ? 0 : (samples[i + 2] - left) / 2;
+  return left + (right - left) * u * u * (3 - 2 * u)
+    + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
 }
 
-// Multiplier-driven wave:
-// 1x -> 2x rises up, 2x -> 3x dips down, 3x -> 4x rises up, continuing every 1x step
-// with increasing horizontal speed as the multiplier climbs.
-function computeFlightPose(multiplier, maxTravel) {
-  const m = Math.max(1, Number(multiplier) || 1);
-  const speedBoost = 1 + 0.08 * Math.min(12, Math.max(0, m - 1));
-
-  if (m <= 1) {
-    return { x: 86, y: 348, dx: 0, pitch: 0, speedBoost };
-  }
-
-  const bandStart = Math.floor(m);
-  const bandFrac = smoothStep(m - bandStart);
-  // Odd bandStart (1->2, 3->4, 5->6...) climbs UP; even bandStart (2->3, 4->5...) dips DOWN.
-  const climbing = bandStart % 2 === 1;
-
-  // Base altitude steps up with each band, with a crisp wave excursion inside each 1x band.
-  const baseClimb = Math.min(1, (bandStart - 1) / 8);
-  const waveOffset = climbing ? bandFrac * 0.42 : (1 - bandFrac) * 0.42;
-  const alt = Math.min(1.18, 0.22 + 0.56 * baseClimb + waveOffset);
-
-  // Horizontal travel accelerates smoothly as multiplier and speedBoost increase.
-  const spanProgress = Math.min(1, ((m - 1) / 7) * (0.78 + 0.22 * Math.min(1.6, speedBoost)));
-  const dx = maxTravel * spanProgress;
+function drawFlight(seconds, image, lines, fill, maxTravel) {
+  const t = Math.max(0, seconds);
+  // Normalized displacement from the reference takeoff, sampled once a second.
+  // Hermite interpolation keeps velocity continuous between samples.
+  const progress = takeoffProgress(t);
+  const cruiseAngle = Math.max(0, t - 8) * Math.PI / 4;
+  const dip = (1 - Math.cos(cruiseAngle)) / 2;
+  const dx = maxTravel * (progress + 0.075 * dip);
   const x = 86 + dx;
-  const y = 348 - 225 * alt;
-
-  const slopeSign = climbing ? 1 : -1;
-  const rawPitch = slopeSign * (10 + 7 * Math.sin(Math.PI * bandFrac)) * Math.min(1.35, speedBoost);
-  const pitch = Math.max(-20, Math.min(18, -rawPitch));
-
-  return { x, y, dx, pitch, speedBoost };
-}
-
-function drawFlight(multiplier, image, lines, fill, maxTravel) {
-  const { x, y, dx, pitch } = computeFlightPose(multiplier, maxTravel);
-  const path = `M86 348 Q${86 + dx * 0.5} ${348 - (348 - y) * 0.45} ${x} ${y}`;
+  const y = 357 - 273 * progress + 96 * dip;
+  const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
-  image.style.transform = `translate(-24%, -56%) rotate(${pitch}deg)`;
+  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 5 * dip}deg)`;
 }
 
 function flyAway(image, finish) {
-  const startX = parseFloat(image.style.left) || 0;
-  const distanceX = ((130 - startX) * image.parentElement.clientWidth) / 100;
-  const distanceY = (-(130 - startX) * 0.45 * image.parentElement.clientHeight) / 100;
+  const startX = parseFloat(image.style.left);
+  const distanceX = (130 - startX) * image.parentElement.clientWidth / 100;
+  const distanceY = -(130 - startX) * 0.45 * image.parentElement.clientHeight / 100;
   const pose = image.style.transform;
   const origin = performance.now();
   let frame;
@@ -131,117 +104,88 @@ function flyAway(image, finish) {
   return () => cancelAnimationFrame(frame);
 }
 
+// Blade bounds in the 150 x 74 side-view sprite. The nose hub stays on the fuselage.
 const bladeMask = 'M128 8H146V31H131L128 25Z M133 42H146V66H133Z';
 
-function FlightArtwork({ flying, crashed, phaseStarted, multiplier, crashPoint, clockRef }) {
+function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
   const plane = useRef(null);
   const wasFlying = useRef(false);
   const [departed, setDeparted] = useState(false);
   const trail = useRef(null);
   const fill = useRef(null);
-
+  const latestTime = useRef(serverNow);
+  useLayoutEffect(() => { latestTime.current = serverNow; }, [serverNow]);
   useLayoutEffect(() => {
     const image = plane.current;
     if (crashed) {
+      // A viewer joining after the result should see only the final multiplier.
       if (wasFlying.current && image) return flyAway(image, () => setDeparted(true));
       setDeparted(true);
       return;
     }
     const lines = trail.current.children;
     const area = fill.current;
-    let travel = 0;
+    // Keep the nose in frame, including on narrow phones and after rotation.
+    let travel;
     const measure = () => {
-      if (!image || !image.parentElement) return;
       const width = image.parentElement.clientWidth || 1;
-      const nose = (900 * image.offsetWidth * 0.76) / width;
+      const nose = 900 * image.offsetWidth * 0.76 / width;
       travel = Math.max(0, Math.min(667, (900 - 86 - nose - 12) / 1.075));
     };
     measure();
-    const round = { phase: flying ? 'flying' : 'waiting', phaseStarted, multiplier, crashPoint };
-    const drawAtNow = () => {
-      const m = flying ? liveMultiplier(round, readClock(clockRef)) : 1;
-      drawFlight(m, image, lines, area, travel);
-    };
+    const draw = (seconds) => drawFlight(seconds, image, lines, area, travel);
     wasFlying.current = flying;
     image.style.visibility = 'visible';
     if (!flying) {
-      drawFlight(1, image, lines, area, travel);
+      draw(0);
       return;
     }
+    // Sync once at takeoff (or mid-round join), then use the monotonic frame clock.
+    const offset = Math.max(0, (latestTime.current - startedAt) / 1000) || 0;
+    const origin = performance.now();
     let frame;
-    function animate() {
-      drawAtNow();
+    function animate(now) {
+      draw(offset + Math.max(0, now - origin) / 1000);
       frame = requestAnimationFrame(animate);
     }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(image.parentElement);
-    animate();
-    return () => {
-      observer?.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [flying, crashed, phaseStarted, multiplier, crashPoint, clockRef]);
+    animate(origin);
+    return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
+  }, [flying, crashed, startedAt]);
 
   return (
     <>
-      {!crashed && (
-        <svg
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, pointerEvents: 'none' }}
-          viewBox="0 0 900 410"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path ref={fill} fill="url(#avTrailRed)" />
-          <g ref={trail} fill="none" strokeLinecap="round">
-            <path stroke="#fa1042" strokeWidth="12" opacity=".24" />
-            <path stroke="#ff144c" strokeWidth="6" />
-          </g>
-        </svg>
-      )}
-      {!(crashed && departed) && (
-        <div
-          ref={plane}
-          className="av-plane"
-          aria-hidden="true"
-          style={{
-            animation: 'none',
-            transition: 'none',
-            transformOrigin: '24% 56%',
-            zIndex: 2,
-            filter: 'none',
-            willChange: 'transform',
-            aspectRatio: '150 / 74',
-          }}
-        >
-          <svg viewBox="0 0 150 74" style={{ width: '100%', height: '100%', display: 'block' }}>
-            <defs>
-              <clipPath id="av-propeller-blades">
-                <path d={bladeMask} />
-              </clipPath>
-              <clipPath id="av-propeller-body">
-                <path clipRule="evenodd" d={`M0 0H150V74H0Z ${bladeMask}`} />
-              </clipPath>
-            </defs>
-            <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-body)" />
-            <g transform="translate(135 36.5) rotate(-9)">
-              <g>
-                {(flying || crashed) && (
-                  <animateTransform
-                    attributeName="transform"
-                    type="scale"
-                    dur="0.34s"
-                    repeatCount="indefinite"
-                    values="1 1;1 .707;1 0;1 -.707;1 -1;1 -.707;1 0;1 .707;1 1"
-                  />
-                )}
-                <g transform="rotate(9) translate(-135 -36.5)">
-                  <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-blades)" />
-                </g>
-              </g>
+      {!crashed && <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 1, pointerEvents: 'none' }} viewBox="0 0 900 410" preserveAspectRatio="none" aria-hidden="true">
+        <path ref={fill} fill="url(#avTrailRed)" />
+        <g ref={trail} fill="none" strokeLinecap="round">
+          <path stroke="#fa1042" strokeWidth="12" opacity=".24" />
+          <path stroke="#ff144c" strokeWidth="6" />
+        </g>
+      </svg>}
+      {!(crashed && departed) && <div ref={plane} className="av-plane" aria-hidden="true"
+        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2, filter: 'none', willChange: 'transform', aspectRatio: '150 / 74' }}>
+        <svg viewBox="0 0 150 74" style={{ width: '100%', height: '100%', display: 'block' }}>
+        <defs>
+          <clipPath id="av-propeller-blades"><path d={bladeMask} /></clipPath>
+          <clipPath id="av-propeller-body">
+            <path clipRule="evenodd" d={`M0 0H150V74H0Z ${bladeMask}`} />
+          </clipPath>
+        </defs>
+        <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-body)" />
+        <g transform="translate(135 36.5) rotate(-9)">
+          <g>
+            {(flying || crashed) && (
+              <animateTransform attributeName="transform" type="scale" dur="0.34s" repeatCount="indefinite"
+                values="1 1;1 .707;1 0;1 -.707;1 -1;1 -.707;1 0;1 .707;1 1" />
+            )}
+            <g transform="rotate(9) translate(-135 -36.5)">
+              <image href={planeUrl} width="150" height="74" clipPath="url(#av-propeller-blades)" />
             </g>
-          </svg>
-        </div>
-      )}
+          </g>
+        </g>
+        </svg>
+      </div>}
     </>
   );
 }
@@ -253,60 +197,52 @@ function RoundSpinner() {
     const start = performance.now();
     let frame;
     function spin(now) {
-      const degrees = (((now - start) % 1400) * 360) / 1400;
+      const degrees = ((now - start) % 1400) * 360 / 1400;
       image.style.transform = `rotate(${degrees}deg)`;
       frame = requestAnimationFrame(spin);
     }
     spin(start);
     return () => cancelAnimationFrame(frame);
   }, []);
-  return (
-    <img
-      ref={icon}
-      className="av-wait-spinner"
-      src={spinnerUrl}
-      alt=""
-      style={{ display: 'block', transformOrigin: '50% 50%', willChange: 'transform', transition: 'none' }}
-    />
-  );
+  return <img ref={icon} className="av-wait-spinner" src={spinnerUrl} alt=""
+    style={{ display: 'block', transformOrigin: '50% 50%', willChange: 'transform', transition: 'none' }} />;
 }
 
+// Reads the synced server clock without waiting for a React re-render.
 function readClock(clockRef) {
   const anchor = clockRef?.current;
   return anchor ? anchor.server + Math.max(0, performance.now() - anchor.local) : Date.now();
 }
 
-function LiveMultiplier({ phase, phaseStarted, multiplier, crashPoint, clockRef, kind = 'mult', scale = 1 }) {
+// Writes the live multiplier (or live payout) straight to the DOM on every
+// animation frame. React state only updates every 40 ms and server packets
+// arrive even less often, so rendering through React would look jumpy at high
+// multipliers. kind: 'mult' -> "2.47", 'money' -> formatted credits of scale × M.
+function LiveMultiplier({ phase, phaseStarted, multiplier, clockRef, kind = 'mult', scale = 1 }) {
   const el = useRef(null);
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return undefined;
-    const round = { phase, phaseStarted, multiplier, crashPoint };
+    const round = { phase, phaseStarted, multiplier };
     let last = '';
     const render = () => {
       const m = liveMultiplier(round, readClock(clockRef));
       const text = kind === 'money' ? formatCredits(scale * m) : m.toFixed(2);
-      if (text !== last) {
-        node.textContent = text;
-        last = text;
-      }
+      if (text !== last) { node.textContent = text; last = text; }
     };
     render();
     if (phase !== 'flying') return undefined;
     let frame;
-    const loop = () => {
-      render();
-      frame = requestAnimationFrame(loop);
-    };
+    const loop = () => { render(); frame = requestAnimationFrame(loop); };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [phase, phaseStarted, multiplier, crashPoint, clockRef, kind, scale]);
+  }, [phase, phaseStarted, multiplier, clockRef, kind, scale]);
   return <span ref={el} />;
 }
 
 function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
-  const [desktop, setDesktop] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
   );
   useEffect(() => {
     const media = window.matchMedia('(min-width: 761px)');
@@ -315,15 +251,11 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-
   const flying = state.phase === 'flying';
   const crashed = state.phase === 'crashed';
   const waitDuration = state.phaseEnds - state.phaseStarted;
-  const waitFraction = waitDuration > 0 ? Math.min(1, Math.max(0, (timeLeft * 1000) / waitDuration)) : 0;
+  const waitFraction = waitDuration > 0 ? Math.min(1, Math.max(0, timeLeft * 1000 / waitDuration)) : 0;
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
-  const currentMult = flying ? liveMultiplier(state, syncedNow) : state.multiplier;
-  const speedFactor = 1 + 0.08 * Math.min(12, Math.max(0, currentMult - 1));
-
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
       <div className="av-arena-heading">
@@ -348,20 +280,13 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
           {desktop && flying && (
             <g className="av-takeoff-reveal" aria-hidden="true">
               <rect width="900" height="410" fill="#080e14" />
-              <path d={desktopRayPath(elapsed, speedFactor)} fill="#142029" />
+              <path d={desktopRayPath(elapsed)} fill="#142029" />
             </g>
           )}
           {flightColors.map((color, index) => (
-            <rect
-              key={color}
-              width="900"
-              height="410"
-              fill={`url(#avFlightTint${index})`}
-              style={{
-                opacity: flying && index === flightColorBand(currentMult) ? 1 : 0,
-                transition: 'opacity 1200ms ease-in-out',
-              }}
-            />
+            <rect key={color} width="900" height="410" fill={`url(#avFlightTint${index})`}
+              style={{ opacity: flying && index === flightColorBand(state.multiplier) ? 1 : 0,
+                transition: 'opacity 1200ms ease-in-out' }} />
           ))}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
@@ -372,51 +297,26 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
             <circle key={`y-${i}`} cx="47" cy={345 - i * 43} r="4.4" fill="#27aaff" />
           ))}
         </svg>
-        <FlightArtwork
-          key={state.roundId}
-          flying={flying}
-          crashed={crashed}
-          phaseStarted={state.phaseStarted}
-          multiplier={state.multiplier}
-          crashPoint={state.crashPoint}
-          clockRef={clockRef}
-        />
+        <FlightArtwork key={state.roundId} flying={flying} crashed={crashed} startedAt={state.phaseStarted} serverNow={syncedNow} />
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
             <RoundSpinner />
             <div className="av-ready-title">WAITING FOR NEXT ROUND</div>
-            <div
-              className="av-progress"
-              role="progressbar"
-              aria-label="Time until takeoff"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(waitFraction * 100)}
+            <div className="av-progress" role="progressbar" aria-label="Time until takeoff"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(waitFraction * 100)}
               aria-valuetext={`${Math.ceil(timeLeft)} seconds remaining`}
-              style={{ width: 'min(190px, 60%)', height: 6, background: '#344b75', border: 0 }}
-            >
-              <span
-                style={{
-                  width: '100%',
-                  transformOrigin: 'left center',
-                  transform: `scaleX(${waitFraction})`,
-                  transition: 'transform 80ms linear',
-                  background: '#ff3059',
-                }}
-              />
+              style={{ width: 'min(190px, 60%)', height: 6, background: '#344b75', border: 0 }}>
+              <span style={{ width: '100%', transformOrigin: 'left center',
+                transform: `scaleX(${waitFraction})`, transition: 'transform 80ms linear',
+                background: '#ff3059' }} />
             </div>
           </div>
         )}
         {flying && (
           <div className="av-center-state av-multiplier av-takeoff-reveal">
             <strong>
-              <LiveMultiplier
-                phase={state.phase}
-                phaseStarted={state.phaseStarted}
-                multiplier={state.multiplier}
-                crashPoint={state.crashPoint}
-                clockRef={clockRef}
-              />
+              <LiveMultiplier phase={state.phase} phaseStarted={state.phaseStarted}
+                multiplier={state.multiplier} clockRef={clockRef} />
               <span>x</span>
             </strong>
           </div>
@@ -443,7 +343,7 @@ function parseAutoTarget(text) {
   return value >= 1.01 && value <= 100 ? value : null;
 }
 
-function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier, crashPoint, onAction, play, getNow, clockRef }) {
+function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier, onAction, play, getNow, clockRef }) {
   const [targetDraft, setTargetDraft] = useState(null);
   const [showTargetError, setShowTargetError] = useState(false);
   const targetText = targetDraft ?? String(panel.autoTarget);
@@ -471,9 +371,7 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
   const cashed = panel.status === 'cashed';
   const lost = panel.status === 'lost';
   const actionLabel = queued
-    ? cashMode
-      ? 'BET ACCEPTED'
-      : 'CANCEL'
+    ? (cashMode?'BET ACCEPTED':'CANCEL')
     : active
       ? 'CASH OUT'
       : cashed
@@ -481,9 +379,7 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
         : lost && phase === 'crashed'
           ? 'LOST'
           : phase === 'flying' || phase === 'crashed'
-            ? cashMode
-              ? 'WAIT FOR NEXT ROUND'
-              : 'BET NEXT ROUND'
+            ? (cashMode?'WAIT FOR NEXT ROUND':'BET NEXT ROUND')
             : 'BET';
   const actionDetail = queued
     ? `Round #${panel.forRound}`
@@ -494,22 +390,15 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
         : lost && phase === 'crashed'
           ? 'Wait for next round'
           : `₹${formatCredits(panel.amount)}`;
-  const disabled =
-    (cashMode && (queued || (!active && phase !== 'waiting'))) ||
-    !connected ||
-    cashed ||
-    (lost && phase === 'crashed') ||
+  const disabled = (cashMode && (queued || (!active && phase!=='waiting'))) || !connected || cashed || (lost && phase === 'crashed') ||
     (panel.autoMode && !queued && !active && target === null);
 
   function clickAction() {
     if (disabled) return;
     if (panel.autoMode && !queued && !active) commitTarget();
-    onAction({
-      type: queued ? (cashMode ? 'BET ACCEPTED' : 'CANCEL') : active ? 'CASH_OUT' : 'PLACE',
-      id: panel.id,
-      target,
-      now: getNow(),
-    });
+    // Read the clock at the exact moment of the click (not the 40 ms-old React value),
+    // so the cash-out multiplier matches what the player saw.
+    onAction({ type: queued ? (cashMode?'BET ACCEPTED':'CANCEL') : active ? 'CASH_OUT' : 'PLACE', id: panel.id, target, now: getNow() });
     if (!queued && !active) play('tap');
   }
 
@@ -518,35 +407,15 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
       <div className="av-bet-top">
         <span className="av-bet-number">0{panel.id + 1}</span>
         <div className="av-bet-tabs">
-          <button
-            type="button"
-            disabled={cashMode && locked}
-            className={!panel.autoMode ? 'av-tab-selected' : ''}
-            onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: false })}
-          >
-            Bet
-          </button>
-          <button
-            type="button"
-            disabled={cashMode && locked}
-            className={panel.autoMode ? 'av-tab-selected' : ''}
-            onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: true })}
-          >
-            Auto
-          </button>
+          <button type="button" disabled={cashMode && locked} className={!panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: false })}>Bet</button>
+          <button type="button" disabled={cashMode && locked} className={panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: true })}>Auto</button>
         </div>
         <span className="av-panel-id">PANEL {panel.id + 1}</span>
       </div>
       <div className="av-bet-controls">
         <div className="av-stake-area">
           <div className="av-stake-input">
-            <button
-              aria-label="Decrease bet"
-              disabled={locked}
-              onClick={() => onAction({ type: 'SET_AMOUNT', id: panel.id, amount: Math.max(1, panel.amount - 10) })}
-            >
-              −
-            </button>
+            <button aria-label="Decrease bet" disabled={locked} onClick={() => onAction({ type: 'SET_AMOUNT', id: panel.id, amount: Math.max(1, panel.amount - 10) })}>−</button>
             <input
               aria-label={`Panel ${panel.id + 1} bet amount`}
               type="number"
@@ -563,24 +432,11 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
               }}
               onBlur={() => setAmountInput(String(panel.amount))}
             />
-            <button
-              aria-label="Increase bet"
-              disabled={locked}
-              onClick={() =>
-                onAction({ type: 'SET_AMOUNT', id: panel.id, amount: Math.min(10000, panel.amount + 10) })
-              }
-            >
-              +
-            </button>
+            <button aria-label="Increase bet" disabled={locked} onClick={() => onAction({ type: 'SET_AMOUNT', id: panel.id, amount: Math.min(10000, panel.amount + 10) })}>+</button>
           </div>
           <div className="av-quick-amounts">
             {[20, 50, 100, 500].map((n) => (
-              <button
-                key={n}
-                type="button"
-                disabled={locked}
-                onClick={() => onAction({ type: 'SET_AMOUNT', id: panel.id, amount: n })}
-              >
+              <button key={n} type="button" disabled={locked} onClick={() => onAction({ type: 'SET_AMOUNT', id: panel.id, amount: n })}>
                 {n.toLocaleString('en-IN')}
               </button>
             ))}
@@ -588,38 +444,16 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
         </div>
         <button
           type="button"
-          className={`av-primary-bet ${
-            active
-              ? 'av-button-cash'
-              : queued
-                ? 'av-button-cancel'
-                : cashed
-                  ? 'av-button-done'
-                  : lost && phase === 'crashed'
-                    ? 'av-button-lost'
-                    : 'av-button-bet'
-          }`}
+          className={`av-primary-bet ${active ? 'av-button-cash' : queued ? 'av-button-cancel' : cashed ? 'av-button-done' : lost && phase === 'crashed' ? 'av-button-lost' : 'av-button-bet'}`}
           disabled={disabled}
           onClick={clickAction}
         >
           <span>{connected ? actionLabel : 'SYNCING…'}</span>
           <small>
-            {active && connected ? (
-              <>
-                ₹
-                <LiveMultiplier
-                  phase={phase}
-                  phaseStarted={phaseStarted}
-                  multiplier={multiplier}
-                  crashPoint={crashPoint}
-                  clockRef={clockRef}
-                  kind="money"
-                  scale={panel.amount}
-                />
-              </>
-            ) : (
-              actionDetail
-            )}
+            {active && connected
+              ? <>₹<LiveMultiplier phase={phase} phaseStarted={phaseStarted} multiplier={multiplier}
+                  clockRef={clockRef} kind="money" scale={panel.amount} /></>
+              : actionDetail}
           </small>
         </button>
       </div>
@@ -631,8 +465,7 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
               aria-label={`Panel ${panel.id + 1} auto cashout multiplier`}
               type="text"
               inputMode="decimal"
-              disabled={cashMode && locked}
-              value={targetText}
+              disabled={cashMode && locked} value={targetText}
               aria-invalid={showTargetError && target === null}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => {
@@ -654,24 +487,14 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
             />{' '}
             Repeat next rounds
           </label>
-          {showTargetError && target === null && (
-            <small role="alert">Enter 1.01–100 with up to 2 decimal places.</small>
-          )}
+            {showTargetError && target === null && (
+              <small role="alert">Enter 1.01–100 with up to 2 decimal places.</small>
+            )}
         </div>
       )}
       <div className="av-bet-foot">
         <span className={`av-dot ${active ? 'green' : queued ? 'amber' : ''}`} />
-        {active
-          ? 'Flight active — cash out before crash'
-          : queued
-            ? cashMode
-              ? 'Entry confirmed'
-              : 'Queued and refundable until flight starts'
-            : cashed
-              ? `Won at ${panel.exitMult?.toFixed(2)}x`
-              : lost
-                ? 'This round has ended'
-                : 'Synced with lobby wallet'}
+        {active ? 'Flight active — cash out before crash' : queued ? (cashMode?'Entry confirmed':'Queued and refundable until flight starts') : cashed ? `Won at ${panel.exitMult?.toFixed(2)}x` : lost ? 'This round has ended' : 'Synced with lobby wallet'}
       </div>
     </section>
   );
@@ -693,11 +516,7 @@ function DemoBetList({ state }) {
         <span className="av-list-count">{state.records.length} personal records</span>
       </div>
       <div className="av-list-tabs">
-        {[
-          ['all', 'Recent'],
-          ['my', 'My Bets'],
-          ['top', 'Top Wins'],
-        ].map(([id, label]) => (
+        {[['all', 'Recent'], ['my', 'My Bets'], ['top', 'Top Wins']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={tab === id ? 'selected' : ''}>
             {label}
           </button>
@@ -730,33 +549,20 @@ function DemoBetList({ state }) {
               ))
             ) : (
               <tr>
-                <td colSpan="4" className="av-no-records">
-                  No rounds yet.
-                </td>
+                <td colSpan="4" className="av-no-records">No rounds yet.</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      <p className="av-table-note">
-        {state.cashMode ? 'Your confirmed round results.' : 'Only your own bets are shown here.'}
-      </p>
+      <p className="av-table-note">{state.cashMode?'Your confirmed round results.':'Only your own bets are shown here.'}</p>
     </section>
   );
 }
 
-export default function AviatorGame({
-  cashMode = false,
-  onExit,
-  walletCoins,
-  onWalletChange,
-  initialDemoCredits = 1000,
-}) {
+export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWalletChange, initialDemoCredits = 1000 }) {
   const startingCoins = typeof walletCoins === 'number' ? walletCoins : initialDemoCredits;
-  const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => ({
-    ...makeInitialState(cashMode ? 0 : credits),
-    cashMode,
-  }));
+  const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => ({...makeInitialState(cashMode?0:credits),cashMode}));
   const [sharedConnected, setSharedConnected] = useState(false);
   const [sharedPlayers, setSharedPlayers] = useState(0);
   const { enabled, setEnabled, musicEnabled, setMusicEnabled, play, stop } = useAviatorSound();
@@ -770,8 +576,7 @@ export default function AviatorGame({
   const playedCountdown = useRef(-1);
   const clockAnchor = useRef(null);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
-  const timeLeft =
-    state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
+  const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
   const getNow = useCallback(() => readClock(clockAnchor), []);
 
   useEffect(() => {
@@ -780,7 +585,7 @@ export default function AviatorGame({
       lastSyncedCredits.current = walletCoins;
       dispatch({ type: 'SET_CREDITS', credits: walletCoins });
     }
-  }, [cashMode, walletCoins]);
+  }, [walletCoins]);
 
   useEffect(() => {
     if (cashMode || state.credits === lastSyncedCredits.current) return;
@@ -794,7 +599,7 @@ export default function AviatorGame({
         window.dispatchEvent(new Event('wallet:updated'));
       } catch {}
     }
-  }, [cashMode, state.credits, onWalletChange]);
+  }, [state.credits, onWalletChange]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -808,11 +613,13 @@ export default function AviatorGame({
       const local = performance.now();
       if (previous && previous.stream === round.streamId && round.serverNow < previous.packet) return;
       const predicted = previous ? previous.server + local - previous.local : round.serverNow;
+      // Keep the clock monotonic for small differences, but re-anchor if the local
+      // prediction has drifted more than 250 ms ahead of the server (sleeping tab,
+      // fast device clock). Without this, drift could only ever grow.
       const sameStream = previous && previous.stream === round.streamId;
-      const server =
-        sameStream && predicted - round.serverNow < 250
-          ? Math.max(predicted, round.serverNow)
-          : round.serverNow;
+      const server = sameStream && predicted - round.serverNow < 250
+        ? Math.max(predicted, round.serverNow)
+        : round.serverNow;
       clockAnchor.current = { server, local, packet: round.serverNow, stream: round.streamId };
       setSyncedNow(server);
       dispatch({ type: 'SYNC_SERVER', round });
@@ -840,10 +647,11 @@ export default function AviatorGame({
     let lastTick = 0;
 
     const loop = (perfNow) => {
-      if (perfNow - lastTick >= 33) {
+      if (perfNow - lastTick >= 40) {
         lastTick = perfNow;
         const anchor = clockAnchor.current;
         if (anchor) setSyncedNow(anchor.server + Math.max(0, perfNow - anchor.local));
+
       }
       rafId = window.requestAnimationFrame(loop);
     };
@@ -853,7 +661,7 @@ export default function AviatorGame({
   }, []);
 
   useEffect(() => {
-    const flightId = `${state.streamId}/${state.roundId}`;
+    const flightId = state.streamId + '/' + state.roundId;
     if (state.phase === 'flying') flightHeard.current = flightId;
     if (lastPhase.current === state.phase) return;
     if (state.phase === 'flying') {
@@ -898,85 +706,62 @@ export default function AviatorGame({
     }
   }, [secs, state.phase, play]);
 
-  const [cashReady, setCashReady] = useState(null);
-  const [busy, setBusy] = useState([]);
-  const pending = useRef(new Set());
-  const requestSeq = useRef(0);
-  const attempt = useRef(new Map());
-
-  async function syncCash() {
-    const seq = ++requestSeq.current;
-    try {
-      const data = await readCashState();
-      if (seq !== requestSeq.current) return;
-      dispatch({ type: 'SYNC_SERVER', round: data.round });
-      dispatch({ type: 'CASH_ACCOUNT', snapshot: data });
+  const [cashReady,setCashReady]=useState(null);
+  const [busy,setBusy]=useState([]);
+  const pending=useRef(new Set());
+  const request=useRef(0);
+  const attempt=useRef(new Map());
+  async function syncCash(){
+    const seq=++request.current;
+    try{
+      const data=await readCashState();
+      if(seq!==request.current)return;
+      dispatch({type:'SYNC_SERVER',round:data.round});
+      dispatch({type:'CASH_ACCOUNT',snapshot:data});
       setCashReady(data.round.roundId);
-    } catch {
-      if (seq === requestSeq.current) setCashReady(null);
+    }catch{
+      if(seq===request.current)setCashReady(null);
     }
   }
-
-  useEffect(() => {
-    if (!cashMode) return;
-    let alive = true;
-    let timer;
-    async function poll() {
+  useEffect(()=>{
+    if(!cashMode)return;
+    let alive=true,timer;
+    async function poll(){
       await syncCash();
-      if (alive) timer = setTimeout(poll, 1500);
+      if(alive)timer=setTimeout(poll,1500);
     }
-    poll();
-    window.addEventListener('focus', syncCash);
-    return () => {
-      alive = false;
-      requestSeq.current++;
-      clearTimeout(timer);
-      window.removeEventListener('focus', syncCash);
-    };
-  }, [cashMode, sharedConnected, state.roundId]);
-
-  async function action(a) {
-    if (!cashMode || !['PLACE', 'CASH_OUT', 'CANCEL'].includes(a.type)) {
-      dispatch(a);
-      return;
-    }
-    if (a.type === 'CANCEL' || pending.current.has(a.id) || cashReady !== state.roundId) return;
-    const panel = state.bets[a.id];
-    pending.current.add(a.id);
-    setBusy([...pending.current]);
-    const payload = { panel: a.id + 1, roundId: state.roundId };
-    try {
-      if (a.type === 'PLACE') {
-        payload.stakePaise = Math.round(panel.amount * 100);
-        payload.autoTargetHundredths = panel.autoMode ? Math.round((a.target ?? panel.autoTarget) * 100) : null;
-        await api('/cash/aviator/bet', payload);
-      } else {
-        await api('/cash/aviator/cashout', payload);
-      }
-    } catch (e) {
-      dispatch({ type: 'CASH_NOTICE', message: e.message });
-    } finally {
+    poll();window.addEventListener('focus',syncCash);
+    return ()=>{alive=false;request.current++;clearTimeout(timer);window.removeEventListener('focus',syncCash);};
+  },[cashMode,sharedConnected,state.roundId]);
+  async function action(a){
+    if(!cashMode||!['PLACE','CASH_OUT','CANCEL'].includes(a.type)){dispatch(a);return;}
+    if(a.type==='CANCEL'||pending.current.has(a.id)||cashReady!==state.roundId)return;
+    const panel=state.bets[a.id];
+    pending.current.add(a.id);setBusy([...pending.current]);
+    const payload={panel:a.id+1,roundId:state.roundId};
+    try{
+      if(a.type==='PLACE'){
+        payload.stakePaise=Math.round(panel.amount*100);
+        payload.autoTargetHundredths=panel.autoMode?Math.round((a.target??panel.autoTarget)*100):null;
+        await api('/cash/aviator/bet',payload);
+      } else await api('/cash/aviator/cashout',payload);
+    }catch(e){dispatch({type:'CASH_NOTICE',message:e.message});}
+    finally{
       await syncCash();
-      pending.current.delete(a.id);
-      setBusy([...pending.current]);
+      pending.current.delete(a.id);setBusy([...pending.current]);
     }
   }
-
-  useEffect(() => {
-    if (!cashMode || !sharedConnected || cashReady !== state.roundId || state.phase !== 'waiting') return;
-    for (const b of state.bets) {
-      if (!b.autoMode || !b.autoRepeat || b.status !== 'idle' || attempt.current.get(b.id) === state.roundId) {
-        continue;
-      }
-      attempt.current.set(b.id, state.roundId);
-      action({ type: 'PLACE', id: b.id });
+  useEffect(()=>{
+    if(!cashMode||!sharedConnected||cashReady!==state.roundId||state.phase!=='waiting')return;
+    for(const b of state.bets){
+      if(!b.autoMode||!b.autoRepeat||b.status!=='idle'||attempt.current.get(b.id)===state.roundId)continue;
+      attempt.current.set(b.id,state.roundId);
+      action({type:'PLACE',id:b.id});
     }
-  }, [cashMode, sharedConnected, cashReady, state.roundId, state.phase, state.bets]);
-
+  },[cashMode,sharedConnected,cashReady,state.roundId,state.phase,state.bets]);
   function toggleSound() {
     setEnabled((v) => !v);
   }
-
   function exitGame() {
     if (onExit) {
       onExit();
@@ -990,60 +775,63 @@ export default function AviatorGame({
 
   return (
     <div className="av-root">
+      <style>{`
+        .av-root .av-header {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;}
+        .av-root .av-header .av-brand img {max-width:100%;}
+        .av-root .av-header .av-header-right {display:flex; align-items:center; gap:6px;}
+        .av-root .av-header .av-demo-balance {display:flex; flex:none; flex-direction:row; align-items:baseline; gap:4px; white-space:nowrap;}
+        .av-root .av-header .av-demo-balance small {display:inline; letter-spacing:0;}
+        .av-root .av-header .av-menu {top:100%;}
+        .av-root .av-menu .av-menu-sound {display:flex; align-items:center; gap:8px;}
+        @keyframes av-takeoff-reveal { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: no-preference) {
+          .av-root .av-takeoff-reveal, .av-root .av-ready {
+            animation: av-takeoff-reveal 180ms ease-out both;
+          }
+        }
+        @media (max-width: 760px) {
+          .av-root .av-auto-options {
+            display: grid;
+            grid-template-columns: max-content max-content;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            padding-inline: 6px;
+          }
+          .av-root .av-auto-options label { gap: 4px; font-size: 11px; }
+          .av-root .av-auto-options input[inputmode="decimal"] {
+            box-sizing: border-box;
+            width: 50px;
+            min-width: 0;
+            height: 30px;
+            padding: 2px 4px;
+            font-size: 16px;
+          }
+          .av-root .av-repeat input { width: 15px; height: 15px; margin: 0; }
+          .av-root .av-auto-options [role="alert"] { grid-column: 1 / -1; }
+        }
+        .av-root .av-wait-spinner { width: clamp(34px, 7vw, 64px); aspect-ratio: 1; object-fit: contain; flex: none; }
+      `}</style>
       <div className="av-app">
         <header className="av-header">
           <div className="av-brand">
-            <img src={logoUrl} alt="Aviator" />
+            <img src={logoUrl} alt="StarPlayers" />
           </div>
           <div className="av-header-right">
             <div className="av-demo-balance">
               <span>{formatCredits(state.credits)}</span>
               <small>INR</small>
             </div>
-            <button
-              type="button"
-              className="av-menu-button"
-              onClick={() => {
-                play('tap');
-                setMenuOpen((v) => !v);
-              }}
-              aria-label="Game menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuOpen ? 'av-game-menu' : undefined}
-            >
-              ☰
-            </button>
+            <button type="button" className="av-menu-button" onClick={() => { play('tap'); setMenuOpen((v) => !v); }} aria-label="Game menu" aria-expanded={menuOpen} aria-controls={menuOpen ? "av-game-menu" : undefined}>☰</button>
           </div>
           {menuOpen && (
             <div className="av-menu" id="av-game-menu">
-              <button
-                type="button"
-                className="av-menu-sound"
-                aria-label="Sound effects"
-                aria-pressed={enabled}
-                onClick={toggleSound}
-              >
+              <button type="button" className="av-menu-sound" aria-label="Sound effects" aria-pressed={enabled} onClick={toggleSound}>
                 <SoundIcon muted={!enabled} /> Sound {enabled ? 'ON' : 'OFF'}
               </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  setHelpOpen(true);
-                }}
-              >
-                ⓘ How to play
-              </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  setHistOpen(true);
-                }}
-              >
-                ◷ Round history
-              </button>
-              <button onClick={() => setMusicEnabled((v) => !v)}>
-                {musicEnabled ? '♫ Music: ON' : '♫ Music: OFF'}
-              </button>
+              <button onClick={() => { setMenuOpen(false); setHelpOpen(true); }}>ⓘ How to play</button>
+              <button onClick={() => { setMenuOpen(false); setHistOpen(true); }}>◷ Round history</button>
+              <button onClick={() => { setMusicEnabled((v) => !v); }}>{musicEnabled ? '♫ Music: ON' : '♫ Music: OFF'}</button>
               <button onClick={exitGame}>← Back to lobby</button>
             </div>
           )}
@@ -1053,113 +841,45 @@ export default function AviatorGame({
             <div className="av-history">
               <div className="av-history-scroll">
                 {recent.map((m, i) => (
-                  <span key={`${i}-${m}`} className={`av-h-chip av-chip-${multColor(m)}`}>
-                    {m.toFixed(2)}x
-                  </span>
+                  <span key={`${i}-${m}`} className={`av-h-chip av-chip-${multColor(m)}`}>{m.toFixed(2)}x</span>
                 ))}
               </div>
-              <button
-                type="button"
-                className="av-history-toggle"
-                onClick={() => setHistOpen(true)}
-                aria-label="See round history"
-              >
-                ◴ <span>▼</span>
-              </button>
+              <button type="button" className="av-history-toggle" onClick={() => setHistOpen(true)} aria-label="See round history">◴ <span>▼</span></button>
             </div>
-            {sharedConnected ? (
-              <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} clockRef={clockAnchor} />
-            ) : (
-              <section className="av-arena av-plot">
-                <div className="av-center-state av-ready-title" role="status">
-                  Connecting to live round…
-                </div>
-              </section>
-            )}
+            {sharedConnected ? <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} clockRef={clockAnchor} /> : <section className="av-arena av-plot"><div className="av-center-state av-ready-title" role="status">Connecting to live round…</div></section>}
             <div className="av-bet-grid">
               {state.bets.map((panel) => (
-                <BetPanel
-                  cashMode={cashMode}
-                  connected={sharedConnected && (!cashMode || (cashReady === state.roundId && !busy.includes(panel.id)))}
-                  key={panel.id}
-                  panel={panel}
-                  phase={state.phase}
-                  phaseStarted={state.phaseStarted}
-                  multiplier={state.multiplier}
-                  crashPoint={state.crashPoint}
-                  onAction={action}
-                  play={play}
-                  getNow={getNow}
-                  clockRef={clockAnchor}
-                />
+                <BetPanel cashMode={cashMode} connected={sharedConnected && (!cashMode || (cashReady===state.roundId && !busy.includes(panel.id)))} key={panel.id} panel={panel} phase={state.phase} phaseStarted={state.phaseStarted} multiplier={state.multiplier} onAction={action} play={play} getNow={getNow} clockRef={clockAnchor} />
               ))}
             </div>
             <DemoBetList state={state} />
           </div>
           <aside className="av-side">
             <div className="av-aside-card">
-              <div className="av-aside-heading">
-                <span className="av-pulse" /> SHARED LIVE FLIGHT{' '}
-                <small>{sharedConnected ? `${LOBBY_DISPLAY_BASE + sharedPlayers} TOTAL` : 'CONNECTING'}</small>
-              </div>
+              <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${LOBBY_DISPLAY_BASE + sharedPlayers} TOTAL` : 'CONNECTING'}</small></div>
               <div className="av-large-mult">
-                <LiveMultiplier
-                  phase={state.phase}
-                  phaseStarted={state.phaseStarted}
-                  multiplier={state.multiplier}
-                  crashPoint={state.crashPoint}
-                  clockRef={clockAnchor}
-                />
+                <LiveMultiplier phase={state.phase} phaseStarted={state.phaseStarted}
+                  multiplier={state.multiplier} clockRef={clockAnchor} />
                 <small>x</small>
               </div>
-              <p>
-                {state.phase === 'flying'
-                  ? 'Plane is flying. Cash out before it flies away.'
-                  : state.phase === 'crashed'
-                    ? 'The plane has flown away.'
-                    : 'Place a bet before takeoff.'}
-              </p>
+              <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
             <div className="av-aside-card av-stats">
               <div className="av-aside-heading">◷ RECENT ROUNDS</div>
               <div className="av-aside-chips">
                 {recent.slice(0, 12).map((m, i) => (
-                  <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>
-                    {m.toFixed(2)}x
-                  </span>
+                  <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>{m.toFixed(2)}x</span>
                 ))}
               </div>
-              <p>
-                {state.history.length
-                  ? 'Recent shared round outcomes'
-                  : sharedConnected
-                    ? 'Waiting for the first shared result'
-                    : 'Connecting to shared rounds'}
-              </p>
+              <p>{state.history.length ? 'Recent shared round outcomes' : sharedConnected ? 'Waiting for the first shared result' : 'Connecting to shared rounds'}</p>
             </div>
             <div className="av-aside-card">
               <div className="av-aside-heading">✦ SESSION STATS</div>
-              <div className="av-stat-row">
-                <span>Completed rounds</span>
-                <b>{state.totalFlights}</b>
-              </div>
-              {cashMode && state.lastPayout && (
-                <div className="av-stat-row">
-                  <span>Last payout</span>
-                  <b>₹{formatCredits(state.lastPayout.deltaPaise / 100)}</b>
-                </div>
-              )}
-              <div className="av-stat-row">
-                <span>Successful cash-outs</span>
-                <b>{state.totalWins}</b>
-              </div>
-              <div className="av-stat-row">
-                <span>Wallet balance</span>
-                <b>₹{formatCredits(state.credits)}</b>
-              </div>
-              <button className="av-info-button" onClick={() => setHelpOpen(true)}>
-                GAME RULES
-              </button>
+              <div className="av-stat-row"><span>Completed rounds</span><b>{state.totalFlights}</b></div>
+              {cashMode && state.lastPayout && <div className="av-stat-row"><span>Last payout</span><b>₹{formatCredits(state.lastPayout.deltaPaise/100)}</b></div>}
+              <div className="av-stat-row"><span>Successful cash-outs</span><b>{state.totalWins}</b></div>
+              <div className="av-stat-row"><span>Wallet balance</span><b>₹{formatCredits(state.credits)}</b></div>
+              <button className="av-info-button" onClick={() => setHelpOpen(true)}>GAME RULES</button>
             </div>
           </aside>
         </div>
@@ -1168,64 +888,33 @@ export default function AviatorGame({
           <span>Connected to wallet balance</span>
         </footer>
       </div>
-      {state.notice.message && (
-        <div key={state.notice.id} className="av-toast" role="status">
-          {state.notice.message}
-        </div>
-      )}
+      {state.notice.message && <div key={state.notice.id} className="av-toast" role="status">{state.notice.message}</div>}
       {helpOpen && (
-        <div
-          className="av-modal-cover"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setHelpOpen(false);
-          }}
-        >
+        <div className="av-modal-cover" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelpOpen(false); }}>
           <section className="av-modal" role="dialog" aria-modal="true" aria-label="How Aviator works">
-            <button className="av-close" aria-label="Close" onClick={() => setHelpOpen(false)}>
-              ×
-            </button>
+            <button className="av-close" aria-label="Close" onClick={() => setHelpOpen(false)}>×</button>
             <h2>HOW TO PLAY</h2>
             <ol>
               <li>Choose an amount on either of the two independent panels.</li>
-              <li>
-                Tap <b>BET</b> while the next flight is waiting.{' '}
-                {cashMode ? 'Accepted entries are final.' : 'You can cancel queued bets before takeoff.'}
-              </li>
-              <li>
-                After takeoff, the multiplier increases. Tap <b>CASH OUT</b> before the plane flies away.
-              </li>
-              <li>
-                Use <b>Auto</b> to set a cash-out multiplier and optionally repeat a bet on the next round.
-              </li>
+              <li>Tap <b>BET</b> while the next flight is waiting. {cashMode?'Accepted entries are final.':'You can cancel queued bets before takeoff.'}</li>
+              <li>After takeoff, the multiplier increases. Tap <b>CASH OUT</b> before the plane flies away.</li>
+              <li>Use <b>Auto</b> to set a cash-out multiplier and optionally repeat a bet on the next round.</li>
             </ol>
-            <button className="av-info-button" onClick={() => setHelpOpen(false)}>
-              LET'S PLAY
-            </button>
+            <button className="av-info-button" onClick={() => setHelpOpen(false)}>LET'S PLAY</button>
           </section>
         </div>
       )}
       {histOpen && (
-        <div
-          className="av-modal-cover"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setHistOpen(false);
-          }}
-        >
+        <div className="av-modal-cover" onMouseDown={(e) => { if (e.target === e.currentTarget) setHistOpen(false); }}>
           <section className="av-modal" role="dialog" aria-modal="true" aria-label="Flight history">
-            <button className="av-close" aria-label="Close" onClick={() => setHistOpen(false)}>
-              ×
-            </button>
+            <button className="av-close" aria-label="Close" onClick={() => setHistOpen(false)}>×</button>
             <h2>ROUND HISTORY</h2>
             <div className="av-modal-chips">
               {recent.map((m, i) => (
-                <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>
-                  {m.toFixed(2)}x
-                </span>
+                <span key={i} className={`av-h-chip av-chip-${multColor(m)}`}>{m.toFixed(2)}x</span>
               ))}
             </div>
-            <button className="av-info-button" onClick={() => setHistOpen(false)}>
-              CLOSE
-            </button>
+            <button className="av-info-button" onClick={() => setHistOpen(false)}>CLOSE</button>
           </section>
         </div>
       )}
