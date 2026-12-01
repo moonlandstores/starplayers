@@ -68,34 +68,48 @@ function takeoffProgress(seconds) {
     + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
 }
 
-// The plane's height is driven by the multiplier shown on screen:
-// it climbs from 1.00x and reaches the top exactly at CLIMB_TARGET_X,
-// then cruises with a cosine wave (down and back up) for the rest of the flight.
-const CLIMB_TARGET_X = 2;          // top of the climb at 2.00x
-const CRUISE_WAVE_UNITS = 96;      // how far the wave dips, in SVG units (viewBox height 410)
-const CRUISE_WAVE_PERIOD_S = 8;    // one full down-and-up cycle, in seconds
+// ---- Flight path tuning -------------------------------------------------
+// The plane follows the multiplier shown on screen.
+// 1.00x → 2.00x : moves right at a steady speed while its height grows like a
+//                 parabola (height ∝ distance²). The path starts almost flat
+//                 and bends upward, reaching the top-right corner at 2.00x.
+//                 The trail is the plane's real path, with the fill under it.
+// after 2.00x   : the plane stays top-right with a small, slow cosine wave.
+const CLIMB_TARGET_X = 2;          // reaches the top-right exactly at 2.00x
+const CLIMB_HEIGHT = 250;          // top height in SVG units (viewBox height 410)
+const CRUISE_WAVE_UNITS = 18;      // wave depth
+const CRUISE_WAVE_PERIOD_S = 7;    // one slow down-and-up cycle, in seconds
+const CRUISE_WAVE_FADE_S = 2.5;    // wave grows in gradually after 2.00x
+
+const smoothstep = (u) => u * u * (3 - 2 * u);
+const clamp01 = (u) => Math.min(1, Math.max(0, u));
 
 function drawFlight(multiplier, image, lines, fill, maxTravel) {
   const lnM = Math.log(Math.max(1, multiplier || 1));
   const lnTop = Math.log(CLIMB_TARGET_X);
-  // Climb fraction: 0 at 1.00x, 1 at 2.00x (ln-based = proportional to flight time).
-  const c = Math.min(1, lnM / lnTop);
-  // Smoothstep: gentle takeoff, steady climb, eases into the top exactly at 2.00x.
-  const progress = c * c * (3 - 2 * c);
-  // Seconds flown since 2.00x, from the same curve (K_PER_MS) as the multiplier.
+  // c: 0 at 1.00x, 1 at 2.00x. ln-based, so it moves at a constant rate in TIME.
+  const c = clamp01(lnM / lnTop);
+
+  // Gentle wave after 2.00x (time-based, from the same curve as the multiplier).
   const cruiseSeconds = Math.max(0, lnM - lnTop) / K_PER_MS / 1000;
-  // Cosine wave starts at 0 exactly at the top, so there is no jump: 0 → 1 → 0 …
-  const cruiseAngle = (cruiseSeconds * 2 * Math.PI) / CRUISE_WAVE_PERIOD_S;
-  const dip = (1 - Math.cos(cruiseAngle)) / 2;
-  const dx = maxTravel * (progress + 0.075 * dip);
+  const fadeIn = smoothstep(clamp01(cruiseSeconds / CRUISE_WAVE_FADE_S));
+  const dip = fadeIn * (1 - Math.cos((cruiseSeconds * 2 * Math.PI) / CRUISE_WAVE_PERIOD_S)) / 2;
+
+  // Steady forward speed; height = c² (parabola), so the climb gets steeper.
+  const dx = maxTravel * (c + 0.012 * dip);
+  const height = CLIMB_HEIGHT * c * c - CRUISE_WAVE_UNITS * dip;
   const x = 86 + dx;
-  const y = 357 - 273 * progress + CRUISE_WAVE_UNITS * dip;
-  const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
+  const y = 357 - height;
+  // A quadratic Bézier with its control point on the baseline at half the
+  // distance IS the parabola y = h·(s)², so the trail exactly matches the path
+  // the plane flew. During the wave the curve flexes with the plane.
+  const path = `M86 357 Q${86 + dx * 0.5} 357 ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
-  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 5 * dip}deg)`;
+  // Nose tilts up as the climb steepens; tiny tilt with the wave.
+  image.style.transform = `translate(-24%, -56%) rotate(${-10 * c + 2 * dip}deg)`;
 }
 
 function flyAway(image, finish) {
