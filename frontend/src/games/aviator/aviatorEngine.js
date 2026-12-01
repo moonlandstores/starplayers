@@ -1,15 +1,10 @@
 export const WAIT_MS = 5900;
 export const CRASH_HOLD_MS = 2900;
-const ROUND_LIMIT = 90;
+const ROUND_LIMIT = 100;
 const MAX_MULT = 100;
 
-// Growth constant per millisecond: M(t) = e^(K_PER_MS * t_ms).
-// 0.00008/ms ≈ Aviator-style pacing (estimate; Spribe does not publish its value):
-//   2x at ~8,664 ms · 5x at ~20,118 ms · 10x at ~28,782 ms · 90x at ~56,247 ms
-// (old value was 0.00023 = 2x at ~3 s, which felt far too fast).
-// To match a game you measured with a stopwatch: K_PER_MS = 0.693147 / (ms to reach 2.00x).
-// IMPORTANT: the server must use the SAME value, or the display will drift from the server.
-export const K_PER_MS = 0.00008;
+export const DOUBLING_MS = 8370;
+export const K_PER_MS = Math.LN2 / DOUBLING_MS;
 
 // Money rounding (credits, payouts).
 export const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;

@@ -32,10 +32,11 @@ const publicUser = (u) => ({
 
 const AVIATOR_WAIT_MS = 5900;
 const AVIATOR_CRASH_HOLD_MS = 2900;
-const AVIATOR_MAX_FLIGHT_MS = 22000;
-const AVIATOR_ROUND_LIMIT = 90;
+const {RATE, LEGACY_RATE, multiplierAt: aviatorCurve, crossingMs} = require('./aviator-speed');
+const AVIATOR_MAX_FLIGHT_MS = 60000;
+const AVIATOR_ROUND_LIMIT = 100;
 const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
-const aviatorCurve = (seconds) => round2(Math.min(100, Math.exp(Math.max(0, seconds) * 0.23)));
+
 
 function sampleAviatorCrashPoint() {
   const r = crypto.randomBytes(4).readUInt32BE(0) / 4294967296;
@@ -149,10 +150,9 @@ function cashAviator({app,store,wrap,auth,rate}) {
   let cached;
   function schedule(roundId, streamId, start) {
     const crash=sampleAviatorCrashPoint(), takeoff=start+AVIATOR_WAIT_MS;
-    // Match the first millisecond where aviatorCurve rounds up to crash.
-    const crossing=mult=>Math.max(0,Math.ceil(1000*Math.log(mult-0.005)/0.23));
-    const end=takeoff+Math.min(AVIATOR_MAX_FLIGHT_MS,crossing(crash));
-    return {roundId,streamId,start,takeoff,end,until:end+AVIATOR_CRASH_HOLD_MS,crash};
+    // Match the first millisecond where the displayed multiplier reaches crash.
+    const end=takeoff+Math.min(AVIATOR_MAX_FLIGHT_MS,crossingMs(crash));
+    return {roundId,streamId,rate:RATE,start,takeoff,end,until:end+AVIATOR_CRASH_HOLD_MS,crash};
   }
   async function clock() {
     if(cached && now()<cached.until) return cached;
@@ -170,8 +170,8 @@ function cashAviator({app,store,wrap,auth,rate}) {
     const phase=ts<r.takeoff?'waiting':ts<r.end?'flying':'crashed';
     return {phase,roundId:r.roundId,streamId:r.streamId,serverNow:ts,serverTime:ts,
       phaseStarted:phase==='waiting'?r.start:phase==='flying'?r.takeoff:r.end,
-      phaseEnds:phase==='waiting'?r.takeoff:phase==='flying'?r.takeoff+AVIATOR_MAX_FLIGHT_MS:r.until,
-      multiplier:phase==='waiting'?1:phase==='crashed'?r.crash:aviatorCurve((ts-r.takeoff)/1000),
+      phaseEnds:phase==='waiting'?r.takeoff:phase==='flying'?r.takeoff+(r.rate==null?22000:AVIATOR_MAX_FLIGHT_MS):r.until,
+      multiplier:phase==='waiting'?1:phase==='crashed'?r.crash:aviatorCurve((ts-r.takeoff)/1000,r.rate??LEGACY_RATE),
       crashPoint:phase==='crashed'?r.crash:null,
       history:phase==='crashed'?[{id:r.roundId,mult:r.crash},...r.history].slice(0,25):r.history};
   }
@@ -201,9 +201,9 @@ function cashAviator({app,store,wrap,auth,rate}) {
         throw fail(403,'Cash game unavailable');
       if(r?.roundId!==body.roundId||now()>=r.takeoff) throw fail(409,'Betting closed');
       const dueAt=target!==null && target<Math.round(r.crash*100)
-        ?r.takeoff+Math.ceil(1000*Math.log(target/100-0.005)/0.23):r.end;
+        ?r.takeoff+crossingMs(target/100,r.rate??LEGACY_RATE):r.end;
       const entryReceipt=await debitGameEntry(t,{...e,stakePaise,autoTargetHundredths:target});
-      t.set(ticketPath(e),{...e,stakePaise,target,dueAt,takeoff:r.takeoff,end:r.end,entryReceipt});
+      t.set(ticketPath(e),{...e,stakePaise,target,dueAt,rate:r.rate??LEGACY_RATE,takeoff:r.takeoff,end:r.end,entryReceipt});
       t.set(taskPath(e),{...e,dueAt});
       t.set(cashWalletPath(uid)+'/aviator/panel'+body.panel,{ticket:ticketPath(e)});
       return entryReceipt;
@@ -218,7 +218,7 @@ function cashAviator({app,store,wrap,auth,rate}) {
       if(ts<ticket.takeoff || (!manual && ts<ticket.dueAt)) throw fail(409,'Settlement not due');
       let multiplierHundredths;
       if(ts>=ticket.dueAt && ticket.dueAt<ticket.end) multiplierHundredths=ticket.target;
-      else if(ts<ticket.end && manual) multiplierHundredths=Math.round(100*aviatorCurve((ts-ticket.takeoff)/1000));
+      else if(ts<ticket.end && manual) multiplierHundredths=Math.round(100*aviatorCurve((ts-ticket.takeoff)/1000,ticket.rate??LEGACY_RATE));
       const kind=multiplierHundredths?'payout':'loss';
       const receipt=await settleGameEntry(t,{...e,kind,multiplierHundredths});
       t.set(ticketPath(e),{...ticket,receipt});

@@ -1,6 +1,7 @@
 const {hasAccess}=require('../access-pass');
 'use strict';
 const crypto=require('node:crypto');
+const {multiplierAt}=require('../aviator-speed');
 const {settings}=require('../practice-admin');
 const {makeService,makeCashService}=require('./service');
 const {addFriend,friendIds}=require('./friends');
@@ -14,12 +15,12 @@ function startAviatorRounds(io){
   const now=Date.now();
   if(state.phase==='waiting'&&now>=state.phaseEnds){
    const random=crypto.randomInt(0,1000000)/1000000;
-   point=Math.max(1,Math.min(90,Math.floor(97/(1-random))/100));
+   point=Math.max(1,Math.min(100,Math.floor(97/(1-random))/100));
    state={...state,phase:'flying',multiplier:1,phaseStarted:now,phaseEnds:0};
   }else if(state.phase==='flying'){
    const elapsed=(now-state.phaseStarted)/1000;
-   const multiplier=Math.min(90,Math.round(Math.exp(Math.max(0,elapsed)*0.23)*100)/100);
-   if(multiplier>=point||elapsed>22){
+   const multiplier=multiplierAt(elapsed);
+   if(multiplier>=point||elapsed>60){
     state={...state,phase:'crashed',multiplier:point,phaseStarted:now,phaseEnds:now+hold,history:[{id:state.roundId,mult:point},...state.history].slice(0,25)};
     point=null;
    }else state={...state,multiplier};
