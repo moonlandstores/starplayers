@@ -1,11 +1,11 @@
 import {api,readCashState} from '../../practice.js';
-import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { aviatorReducer, formatCredits, liveMultiplier, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
 import spinnerUrl from './assets/images/round-spinner.png';
 import planeUrl from './assets/images/plane-red.png';
-import logoUrl from './assets/images/aviator-logo.png';
+import logoUrl from './assets/images/starplayers-logo.png';
 import './AviatorGame.css';
 
 function multColor(v) {
@@ -208,7 +208,39 @@ function RoundSpinner() {
     style={{ display: 'block', transformOrigin: '50% 50%', willChange: 'transform', transition: 'none' }} />;
 }
 
-function FlightStage({ state, timeLeft, syncedNow }) {
+// Reads the synced server clock without waiting for a React re-render.
+function readClock(clockRef) {
+  const anchor = clockRef?.current;
+  return anchor ? anchor.server + Math.max(0, performance.now() - anchor.local) : Date.now();
+}
+
+// Writes the live multiplier (or live payout) straight to the DOM on every
+// animation frame. React state only updates every 40 ms and server packets
+// arrive even less often, so rendering through React would look jumpy at high
+// multipliers. kind: 'mult' -> "2.47", 'money' -> formatted credits of scale × M.
+function LiveMultiplier({ phase, phaseStarted, multiplier, clockRef, kind = 'mult', scale = 1 }) {
+  const el = useRef(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return undefined;
+    const round = { phase, phaseStarted, multiplier };
+    let last = '';
+    const render = () => {
+      const m = liveMultiplier(round, readClock(clockRef));
+      const text = kind === 'money' ? formatCredits(scale * m) : m.toFixed(2);
+      if (text !== last) { node.textContent = text; last = text; }
+    };
+    render();
+    if (phase !== 'flying') return undefined;
+    let frame;
+    const loop = () => { render(); frame = requestAnimationFrame(loop); };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [phase, phaseStarted, multiplier, clockRef, kind, scale]);
+  return <span ref={el} />;
+}
+
+function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
   const [desktop, setDesktop] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches
   );
@@ -282,7 +314,11 @@ function FlightStage({ state, timeLeft, syncedNow }) {
         )}
         {flying && (
           <div className="av-center-state av-multiplier av-takeoff-reveal">
-            <strong>{state.multiplier.toFixed(2)}<span>x</span></strong>
+            <strong>
+              <LiveMultiplier phase={state.phase} phaseStarted={state.phaseStarted}
+                multiplier={state.multiplier} clockRef={clockRef} />
+              <span>x</span>
+            </strong>
           </div>
         )}
         {crashed && (
@@ -307,7 +343,7 @@ function parseAutoTarget(text) {
   return value >= 1.01 && value <= 100 ? value : null;
 }
 
-function BetPanel({ cashMode, connected, panel, phase, multiplier, onAction, play, syncedNow }) {
+function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier, onAction, play, getNow, clockRef }) {
   const [targetDraft, setTargetDraft] = useState(null);
   const [showTargetError, setShowTargetError] = useState(false);
   const targetText = targetDraft ?? String(panel.autoTarget);
@@ -360,7 +396,9 @@ function BetPanel({ cashMode, connected, panel, phase, multiplier, onAction, pla
   function clickAction() {
     if (disabled) return;
     if (panel.autoMode && !queued && !active) commitTarget();
-    onAction({ type: queued ? (cashMode?'BET ACCEPTED':'CANCEL') : active ? 'CASH_OUT' : 'PLACE', id: panel.id, target, now: syncedNow });
+    // Read the clock at the exact moment of the click (not the 40 ms-old React value),
+    // so the cash-out multiplier matches what the player saw.
+    onAction({ type: queued ? (cashMode?'BET ACCEPTED':'CANCEL') : active ? 'CASH_OUT' : 'PLACE', id: panel.id, target, now: getNow() });
     if (!queued && !active) play('tap');
   }
 
@@ -411,7 +449,12 @@ function BetPanel({ cashMode, connected, panel, phase, multiplier, onAction, pla
           onClick={clickAction}
         >
           <span>{connected ? actionLabel : 'SYNCING…'}</span>
-          <small>{actionDetail}</small>
+          <small>
+            {active && connected
+              ? <>₹<LiveMultiplier phase={phase} phaseStarted={phaseStarted} multiplier={multiplier}
+                  clockRef={clockRef} kind="money" scale={panel.amount} /></>
+              : actionDetail}
+          </small>
         </button>
       </div>
       {panel.autoMode && (
@@ -534,6 +577,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   const clockAnchor = useRef(null);
   const [syncedNow, setSyncedNow] = useState(() => Date.now());
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
+  const getNow = useCallback(() => readClock(clockAnchor), []);
 
   useEffect(() => {
     if (cashMode || typeof walletCoins !== 'number') return;
@@ -569,7 +613,11 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
       const local = performance.now();
       if (previous && previous.stream === round.streamId && round.serverNow < previous.packet) return;
       const predicted = previous ? previous.server + local - previous.local : round.serverNow;
-      const server = previous && previous.stream === round.streamId
+      // Keep the clock monotonic for small differences, but re-anchor if the local
+      // prediction has drifted more than 250 ms ahead of the server (sleeping tab,
+      // fast device clock). Without this, drift could only ever grow.
+      const sameStream = previous && previous.stream === round.streamId;
+      const server = sameStream && predicted - round.serverNow < 250
         ? Math.max(predicted, round.serverNow)
         : round.serverNow;
       clockAnchor.current = { server, local, packet: round.serverNow, stream: round.streamId };
@@ -767,7 +815,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
       <div className="av-app">
         <header className="av-header">
           <div className="av-brand">
-            <img src={logoUrl} alt="Aviator" />
+            <img src={logoUrl} alt="StarPlayers" />
           </div>
           <div className="av-header-right">
             <div className="av-demo-balance">
@@ -798,10 +846,10 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
               </div>
               <button type="button" className="av-history-toggle" onClick={() => setHistOpen(true)} aria-label="See round history">◴ <span>▼</span></button>
             </div>
-            {sharedConnected ? <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} /> : <section className="av-arena av-plot"><div className="av-center-state av-ready-title" role="status">Connecting to live round…</div></section>}
+            {sharedConnected ? <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} clockRef={clockAnchor} /> : <section className="av-arena av-plot"><div className="av-center-state av-ready-title" role="status">Connecting to live round…</div></section>}
             <div className="av-bet-grid">
               {state.bets.map((panel) => (
-                <BetPanel cashMode={cashMode} connected={sharedConnected && (!cashMode || (cashReady===state.roundId && !busy.includes(panel.id)))} key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={action} play={play} syncedNow={syncedNow} />
+                <BetPanel cashMode={cashMode} connected={sharedConnected && (!cashMode || (cashReady===state.roundId && !busy.includes(panel.id)))} key={panel.id} panel={panel} phase={state.phase} phaseStarted={state.phaseStarted} multiplier={state.multiplier} onAction={action} play={play} getNow={getNow} clockRef={clockAnchor} />
               ))}
             </div>
             <DemoBetList state={state} />
@@ -809,7 +857,11 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
           <aside className="av-side">
             <div className="av-aside-card">
               <div className="av-aside-heading"><span className="av-pulse" /> SHARED LIVE FLIGHT <small>{sharedConnected ? `${LOBBY_DISPLAY_BASE + sharedPlayers} TOTAL` : 'CONNECTING'}</small></div>
-              <div className="av-large-mult">{state.multiplier.toFixed(2)}<small>x</small></div>
+              <div className="av-large-mult">
+                <LiveMultiplier phase={state.phase} phaseStarted={state.phaseStarted}
+                  multiplier={state.multiplier} clockRef={clockAnchor} />
+                <small>x</small>
+              </div>
               <p>{state.phase === 'flying' ? 'Plane is flying. Cash out before it flies away.' : state.phase === 'crashed' ? 'The plane has flown away.' : 'Place a bet before takeoff.'}</p>
             </div>
             <div className="av-aside-card av-stats">

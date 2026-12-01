@@ -1,8 +1,36 @@
 export const WAIT_MS = 5900;
 export const CRASH_HOLD_MS = 2900;
 const ROUND_LIMIT = 90;
+const MAX_MULT = 100;
+
+// Growth constant per millisecond: M(t) = e^(K_PER_MS * t_ms).
+// 0.00023/ms is identical to the old exp(0.23 * seconds) curve
+// (2x at ~3,014 ms, 10x at ~10,011 ms, 90x at ~19,564 ms).
+// IMPORTANT: the server must use the SAME value, or the display will drift from the server.
+export const K_PER_MS = 0.00023;
+
+// Money rounding (credits, payouts).
 export const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
-export const curve = (seconds) => round2(Math.min(100, Math.exp(Math.max(0, seconds) * 0.23)));
+// Multiplier rounding: always DOWN to the hundredth, so the shown/paid multiplier
+// is never ahead of the true curve value (Math.round could show 2.00x at 1.995x).
+export const floor2 = (v) => Math.floor(v * 100 + 1e-9) / 100;
+
+export const curveMs = (ms) => floor2(Math.min(MAX_MULT, Math.exp(Math.max(0, ms) * K_PER_MS)));
+// Backwards-compatible seconds version.
+export const curve = (seconds) => curveMs(Math.max(0, seconds) * 1000);
+// Inverse: how many ms until the curve reaches multiplier m.
+export const msForMultiplier = (m) => Math.log(Math.max(1, m)) / K_PER_MS;
+// Instantaneous speed dM/dt = K * M, in x per second.
+export const growthPerSecond = (m) => K_PER_MS * 1000 * m;
+// Longest possible flight: time to reach ROUND_LIMIT plus a 2 s safety margin.
+const MAX_FLIGHT_MS = msForMultiplier(ROUND_LIMIT) + 2000;
+
+// Multiplier to DISPLAY right now: extrapolates the curve locally between server
+// packets (smooth 60/120 fps), and never goes below the last server value.
+export function liveMultiplier(round, now) {
+  if (!round || round.phase !== 'flying' || !Number.isFinite(round.phaseStarted)) return round?.multiplier ?? 1;
+  return Math.max(round.multiplier || 1, curveMs(now - round.phaseStarted));
+}
 export const formatCredits = (value) =>
   Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -244,8 +272,8 @@ export function aviatorReducer(state, action) {
         };
       }
       if (state.phase === 'flying') {
-        const elapsed = Math.max(0, (now - state.phaseStarted) / 1000);
-        const rawMult = curve(elapsed);
+        const elapsedMs = Math.max(0, now - state.phaseStarted);
+        const rawMult = curveMs(elapsedMs);
         const nextMult = Math.max(state.multiplier || 1, rawMult);
         let result = state;
         for (const bet of state.bets) {
@@ -260,7 +288,7 @@ export function aviatorReducer(state, action) {
           }
         }
         const reachedCrash =
-          (state.crashPoint != null && nextMult >= state.crashPoint) || elapsed > 22;
+          (state.crashPoint != null && nextMult >= state.crashPoint) || elapsedMs > MAX_FLIGHT_MS;
 
         if (!reachedCrash) {
           return result.multiplier === nextMult ? result : { ...result, multiplier: nextMult, clock: now };
@@ -371,7 +399,10 @@ export function aviatorReducer(state, action) {
     case 'CASH_OUT': {
       const b = state.bets.find((bet) => bet.id === action.id);
       if (!b || state.phase !== 'flying' || b.status !== 'active') return state;
-      const current = state.crashPoint == null ? state.multiplier : curve((now - state.phaseStarted) / 1000);
+      // `now` comes from the synced server clock at the exact moment of the click.
+      const current = state.crashPoint == null
+        ? liveMultiplier(state, now)
+        : curveMs(now - state.phaseStarted);
       if (state.crashPoint != null && current >= state.crashPoint) return state;
       return settleOne(state, b.id, b.amount, current);
     }
