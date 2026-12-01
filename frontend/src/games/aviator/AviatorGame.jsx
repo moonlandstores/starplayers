@@ -1,3 +1,4 @@
+import {api,readCashState} from '../../practice.js';
 import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { aviatorReducer, formatCredits, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
@@ -278,7 +279,7 @@ function parseAutoTarget(text) {
   return value >= 1.01 && value <= 100 ? value : null;
 }
 
-function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedNow }) {
+function BetPanel({ cashMode, connected, panel, phase, multiplier, onAction, play, syncedNow }) {
   const [targetDraft, setTargetDraft] = useState(null);
   const [showTargetError, setShowTargetError] = useState(false);
   const targetText = targetDraft ?? String(panel.autoTarget);
@@ -306,7 +307,7 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
   const cashed = panel.status === 'cashed';
   const lost = panel.status === 'lost';
   const actionLabel = queued
-    ? 'CANCEL'
+    ? (cashMode?'BET ACCEPTED':'CANCEL')
     : active
       ? 'CASH OUT'
       : cashed
@@ -314,7 +315,7 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
         : lost && phase === 'crashed'
           ? 'LOST'
           : phase === 'flying' || phase === 'crashed'
-            ? 'BET NEXT ROUND'
+            ? (cashMode?'WAIT FOR NEXT ROUND':'BET NEXT ROUND')
             : 'BET';
   const actionDetail = queued
     ? `Round #${panel.forRound}`
@@ -325,13 +326,13 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
         : lost && phase === 'crashed'
           ? 'Wait for next round'
           : `₹${formatCredits(panel.amount)}`;
-  const disabled = !connected || cashed || (lost && phase === 'crashed') ||
+  const disabled = (cashMode && (queued || (!active && phase!=='waiting'))) || !connected || cashed || (lost && phase === 'crashed') ||
     (panel.autoMode && !queued && !active && target === null);
 
   function clickAction() {
     if (disabled) return;
     if (panel.autoMode && !queued && !active) commitTarget();
-    onAction({ type: queued ? 'CANCEL' : active ? 'CASH_OUT' : 'PLACE', id: panel.id, now: syncedNow });
+    onAction({ type: queued ? (cashMode?'BET ACCEPTED':'CANCEL') : active ? 'CASH_OUT' : 'PLACE', id: panel.id, target, now: syncedNow });
     if (!queued && !active) play('tap');
   }
 
@@ -340,8 +341,8 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
       <div className="av-bet-top">
         <span className="av-bet-number">0{panel.id + 1}</span>
         <div className="av-bet-tabs">
-          <button type="button" className={!panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: false })}>Bet</button>
-          <button type="button" className={panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: true })}>Auto</button>
+          <button type="button" disabled={cashMode && locked} className={!panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: false })}>Bet</button>
+          <button type="button" disabled={cashMode && locked} className={panel.autoMode ? 'av-tab-selected' : ''} onClick={() => onAction({ type: 'SET_AUTO_MODE', id: panel.id, enabled: true })}>Auto</button>
         </div>
         <span className="av-panel-id">PANEL {panel.id + 1}</span>
       </div>
@@ -393,7 +394,7 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
               aria-label={`Panel ${panel.id + 1} auto cashout multiplier`}
               type="text"
               inputMode="decimal"
-              value={targetText}
+              disabled={cashMode && locked} value={targetText}
               aria-invalid={showTargetError && target === null}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => {
@@ -422,7 +423,7 @@ function BetPanel({ connected, panel, phase, multiplier, onAction, play, syncedN
       )}
       <div className="av-bet-foot">
         <span className={`av-dot ${active ? 'green' : queued ? 'amber' : ''}`} />
-        {active ? 'Flight active — cash out before crash' : queued ? 'Queued and refundable until flight starts' : cashed ? `Won at ${panel.exitMult?.toFixed(2)}x` : lost ? 'This round has ended' : 'Synced with lobby wallet'}
+        {active ? 'Flight active — cash out before crash' : queued ? (cashMode?'Entry confirmed':'Queued and refundable until flight starts') : cashed ? `Won at ${panel.exitMult?.toFixed(2)}x` : lost ? 'This round has ended' : 'Synced with lobby wallet'}
       </div>
     </section>
   );
@@ -440,7 +441,7 @@ function DemoBetList({ state }) {
   return (
     <section className="av-list-panel">
       <div className="av-list-header">
-        <h3>YOUR PRACTICE BET HISTORY</h3>
+        <h3>{state.cashMode?'YOUR BET HISTORY':'YOUR PRACTICE BET HISTORY'}</h3>
         <span className="av-list-count">{state.records.length} personal records</span>
       </div>
       <div className="av-list-tabs">
@@ -483,14 +484,14 @@ function DemoBetList({ state }) {
           </tbody>
         </table>
       </div>
-      <p className="av-table-note">Only your own practice bets are shown here.</p>
+      <p className="av-table-note">{state.cashMode?'Your confirmed round results.':'Only your own practice bets are shown here.'}</p>
     </section>
   );
 }
 
-export default function AviatorGame({ onExit, walletCoins, onWalletChange, initialDemoCredits = 1000 }) {
+export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWalletChange, initialDemoCredits = 1000 }) {
   const startingCoins = typeof walletCoins === 'number' ? walletCoins : initialDemoCredits;
-  const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => makeInitialState(credits));
+  const [state, dispatch] = useReducer(aviatorReducer, startingCoins, (credits) => ({...makeInitialState(cashMode?0:credits),cashMode}));
   const [sharedConnected, setSharedConnected] = useState(false);
   const [sharedPlayers, setSharedPlayers] = useState(0);
   const { enabled, setEnabled, musicEnabled, setMusicEnabled, play, stop } = useAviatorSound();
@@ -506,7 +507,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   const timeLeft = state.phase === 'waiting' ? Math.max(0, ((state.phaseEnds || syncedNow) - syncedNow) / 1000) : 0;
 
   useEffect(() => {
-    if (typeof walletCoins !== 'number') return;
+    if (cashMode || typeof walletCoins !== 'number') return;
     if (walletCoins !== lastSyncedCredits.current) {
       lastSyncedCredits.current = walletCoins;
       dispatch({ type: 'SET_CREDITS', credits: walletCoins });
@@ -514,7 +515,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
   }, [walletCoins]);
 
   useEffect(() => {
-    if (state.credits === lastSyncedCredits.current) return;
+    if (cashMode || state.credits === lastSyncedCredits.current) return;
     lastSyncedCredits.current = state.credits;
     if (typeof onWalletChange === 'function') {
       onWalletChange(state.credits);
@@ -624,6 +625,59 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
     }
   }, [secs, state.phase, play]);
 
+  const [cashReady,setCashReady]=useState(null);
+  const [busy,setBusy]=useState([]);
+  const pending=useRef(new Set());
+  const request=useRef(0);
+  const attempt=useRef(new Map());
+  async function syncCash(){
+    const seq=++request.current;
+    try{
+      const data=await readCashState();
+      if(seq!==request.current)return;
+      dispatch({type:'SYNC_SERVER',round:data.round});
+      dispatch({type:'CASH_ACCOUNT',snapshot:data});
+      setCashReady(data.round.roundId);
+    }catch{
+      if(seq===request.current)setCashReady(null);
+    }
+  }
+  useEffect(()=>{
+    if(!cashMode)return;
+    let alive=true,timer;
+    async function poll(){
+      await syncCash();
+      if(alive)timer=setTimeout(poll,1500);
+    }
+    poll();window.addEventListener('focus',syncCash);
+    return ()=>{alive=false;request.current++;clearTimeout(timer);window.removeEventListener('focus',syncCash);};
+  },[cashMode,sharedConnected,state.roundId]);
+  async function action(a){
+    if(!cashMode||!['PLACE','CASH_OUT','CANCEL'].includes(a.type)){dispatch(a);return;}
+    if(a.type==='CANCEL'||pending.current.has(a.id)||cashReady!==state.roundId)return;
+    const panel=state.bets[a.id];
+    pending.current.add(a.id);setBusy([...pending.current]);
+    const payload={panel:a.id+1,roundId:state.roundId};
+    try{
+      if(a.type==='PLACE'){
+        payload.stakePaise=Math.round(panel.amount*100);
+        payload.autoTargetHundredths=panel.autoMode?Math.round((a.target??panel.autoTarget)*100):null;
+        await api('/cash/aviator/bet',payload);
+      } else await api('/cash/aviator/cashout',payload);
+    }catch(e){dispatch({type:'CASH_NOTICE',message:e.message});}
+    finally{
+      await syncCash();
+      pending.current.delete(a.id);setBusy([...pending.current]);
+    }
+  }
+  useEffect(()=>{
+    if(!cashMode||!sharedConnected||cashReady!==state.roundId||state.phase!=='waiting')return;
+    for(const b of state.bets){
+      if(!b.autoMode||!b.autoRepeat||b.status!=='idle'||attempt.current.get(b.id)===state.roundId)continue;
+      attempt.current.set(b.id,state.roundId);
+      action({type:'PLACE',id:b.id});
+    }
+  },[cashMode,sharedConnected,cashReady,state.roundId,state.phase,state.bets]);
   function toggleSound() {
     setEnabled((v) => !v);
   }
@@ -708,7 +762,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
             {sharedConnected ? <FlightStage state={state} timeLeft={timeLeft} syncedNow={syncedNow} /> : <section className="av-arena av-plot"><div className="av-center-state av-ready-title" role="status">Connecting to live round…</div></section>}
             <div className="av-bet-grid">
               {state.bets.map((panel) => (
-                <BetPanel connected={sharedConnected} key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={dispatch} play={play} syncedNow={syncedNow} />
+                <BetPanel cashMode={cashMode} connected={sharedConnected && (!cashMode || (cashReady===state.roundId && !busy.includes(panel.id)))} key={panel.id} panel={panel} phase={state.phase} multiplier={state.multiplier} onAction={action} play={play} syncedNow={syncedNow} />
               ))}
             </div>
             <DemoBetList state={state} />
@@ -731,6 +785,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
             <div className="av-aside-card">
               <div className="av-aside-heading">✦ SESSION STATS</div>
               <div className="av-stat-row"><span>Completed rounds</span><b>{state.totalFlights}</b></div>
+              {cashMode && state.lastPayout && <div className="av-stat-row"><span>Last payout</span><b>₹{formatCredits(state.lastPayout.deltaPaise/100)}</b></div>}
               <div className="av-stat-row"><span>Successful cash-outs</span><b>{state.totalWins}</b></div>
               <div className="av-stat-row"><span>Wallet balance</span><b>₹{formatCredits(state.credits)}</b></div>
               <button className="av-info-button" onClick={() => setHelpOpen(true)}>GAME RULES</button>
@@ -750,7 +805,7 @@ export default function AviatorGame({ onExit, walletCoins, onWalletChange, initi
             <h2>HOW TO PLAY</h2>
             <ol>
               <li>Choose an amount on either of the two independent panels.</li>
-              <li>Tap <b>BET</b> while the next flight is waiting. You can cancel queued bets before takeoff.</li>
+              <li>Tap <b>BET</b> while the next flight is waiting. {cashMode?'Accepted entries are final.':'You can cancel queued bets before takeoff.'}</li>
               <li>After takeoff, the multiplier increases. Tap <b>CASH OUT</b> before the plane flies away.</li>
               <li>Use <b>Auto</b> to set a cash-out multiplier and optionally repeat a bet on the next round.</li>
             </ol>

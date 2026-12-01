@@ -17,3 +17,171 @@ async function makeService(){const engines={ludo:await require('./ludo-rules')()
  function byCode(u,code,game){tick();const r=rooms.get(String(code).toUpperCase());if(!r||r.gameType!==game||r.mode!=='friends'||r.stage!=='waiting'||r.players.length>=r.count||active(u.id))throw fail(409,'Room unavailable.');return join(r,u);}
  return {tick,active,snapshot,create,act,ping,invite,accept,byCode,leave,onlineCount:game=>[...presence.values()].filter(p=>p.game===game).length,available:(id,game)=>presence.get(id)?.game===game&&!active(id),online:id=>presence.has(id),incoming:(id,game)=>[...invites.values()].filter(i=>i.to===id&&i.game===game).map(({id,name,code,game})=>({id,name,code,game}))};}
 module.exports={makeService};
+
+// Cash rooms live in Firestore. Buffer writes until all wallet and room reads
+// finish so every seat and receipt can commit in one Firestore transaction.
+async function makeCashService(store) {
+  const {cashWalletPath,debitGameEntry,settleGameEntry}=require('../game-wallet');
+  const {fill}=require('./bots');
+  const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};
+  const botBank='board-house';
+  const roomPath=code=>'cashBoardRooms/'+code;
+  const member=id=>'cashBoardMembers/'+id;
+  const pool=r=>'cashBoardQueues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
+  const terminal=r=>['finished','cancelled'].includes(r.stage);
+  const codeOK=c=>typeof c==='string' && /^[A-F0-9]{24}$/.test(c);
+  function transaction(fn) {
+    return store.tx(async raw=>{
+      const writes=new Map();
+      const t={get:p=>writes.has(p)?writes.get(p):raw.get(p),set:(p,v)=>writes.set(p,v),delete:p=>writes.set(p,null)};
+      const result=await fn(t);
+      for(const [p,v] of writes) {if(v===null) raw.delete(p); else raw.set(p,v);}
+      return result;
+    });
+  }
+  function seat(r,p) {
+    return {playerId:p.computer?botBank:p.id,game:r.gameType,roundId:r.code,betId:r.code+'-'+p.color};
+  }
+  function save(t,r) {
+    r.revision++;
+    t.set(roomPath(r.code),r);
+    const timer='cashBoardTimers/'+r.code;
+    if(terminal(r)) t.delete(timer);
+    else t.set(timer,{code:r.code,priority:-r.dueAt});
+    return r;
+  }
+  function schedule(r) {
+    const player=engines[r.gameType].turn(r);
+    r.dueAt=Date.now()+(player.computer?900:r.gameType==='snake'?12000:30000);
+    if(r.gameType==='snake') r.dueAt=Math.min(r.dueAt,r.game.matchDeadline,r.game.turnDeadline);
+    return r;
+  }
+  async function settle(t,r,winners) {
+    // A tied or cancelled match returns each funded seat's entry.
+    const win=winners?.length===1?r.players.find(p=>p.color===winners[0]):null;
+    if(winners?.length===1&&!win) throw fail(500,'Winner missing from board');
+    const pot=r.stakePaise*r.players.length;
+    const fee=win?Math.floor(pot*r.feePercent/100):0;
+    for(const p of r.players) {
+      const kind=!win?'refund':p.color===win.color?'payout':'loss';
+      await settleGameEntry(t,{...seat(r,p),kind,prizePaise:kind==='payout'?pot-fee:0});
+    }
+    r.settlement={potPaise:pot,feePaise:fee,prizePaise:win?pot-fee:0,winnerColor:win?.color??null,refunded:!win};
+    return r;
+  }
+  async function begin(t,r) {
+    const engine=engines[r.gameType];
+    if(r.players.length<r.count) {
+      const needed=(r.count-r.players.length)*r.stakePaise;
+      const bank=await t.get(cashWalletPath(botBank));
+      if(r.mode==='friends'||(bank?.cashPaise??0)<needed) {
+        r.stage='cancelled';r.status='Table expired. Entry refunded.';
+        return settle(t,r,null);
+      }
+      const full=fill(r,engine.colors(r.count));
+      for(const bot of full.players.filter(p=>p.computer)) {
+        await debitGameEntry(t,{...seat(r,bot),stakePaise:r.stakePaise});
+      }
+      r=full;
+    }
+    return schedule({...engine.start(r),status:'Match started',startedAt:Date.now()});
+  }
+  async function next(t,r,action,u) {
+    if(r.stage==='waiting') return begin(t,r);
+    const e=engines[r.gameType],turn=e.turn(r);
+    let n=e.expire?.(r)||r;
+    if(n.stage!=='finished') {
+      if(action) {
+        if(turn?.id!==u.id || !['roll','move','card'].includes(action.action))throw fail(409,'Invalid turn');
+        n=e.action(r,turn,action);
+      } else {
+        // Play the timed-out human turn server-side as well, so a disconnect
+        // cannot prevent the remaining players from completing the game.
+        n=e.bot(r,turn);
+      }
+    }
+    if(n.stage==='finished')return settle(t,n,r.gameType==='ludo'?[n.winner]:n.game.winnerIds);
+    return schedule(n);
+  }
+  async function advance(code) {
+    return transaction(async t=>{
+      const r=await t.get(roomPath(code));
+      if(!r||terminal(r)||Date.now()<r.dueAt)return r;
+      return save(t,await next(t,r));
+    });
+  }
+  async function state(uid) {
+    const m=await store.get(member(uid));
+    if(!m)return null;
+    const r=await store.get(roomPath(m.code));
+    if(!r || !r.players.some(p=>!p.computer&&p.id===uid))return null;
+    return !terminal(r)&&Date.now()>=r.dueAt?advance(r.code):r;
+  }
+  async function command(u,b) {
+    if(!b||!['ludo','snake'].includes(b.game)||typeof b.requestId!=='string'||
+       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(b.requestId))throw fail(400,'Invalid command ID or game');
+    const isEntry=['create','join'].includes(b.action);
+    if(b.action!=='create'&&!codeOK(b.code))throw fail(400,'Invalid room code');
+    const id=crypto.randomBytes(12).toString('hex').toUpperCase();
+    const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
+    return transaction(async t=>{
+      const receipt='cashBoardOps/'+u.id+'-'+b.requestId;
+      const old=await t.get(receipt);
+      if(old) {
+        if(old.signature!==signature)throw fail(409,'Command ID already used');
+        return t.get(roomPath(old.code));
+      }
+      const m=await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
+      let r;
+      if(isEntry) {
+        const [player,config,fees]=await Promise.all([t.get('players/'+u.id),t.get('settings/practice'),t.get('settings/localGameFees')]);
+        if(!player?.firstCashDeposit||!player.password||player.suspended||player.archived||config?.games?.[b.game]===false)
+          throw fail(403,'Cash game unavailable');
+        if(active&&!terminal(active))throw fail(409,'Resume your current paid room');
+        if(!Number.isSafeInteger(b.stakePaise)||b.stakePaise<1||b.stakePaise>10000000)throw fail(400,'Invalid entry in paise');
+        if(b.action==='join') r=await t.get(roomPath(b.code));
+        else {
+          if(![2,3,4].includes(b.count)||!['friends','online','bots'].includes(b.mode)||
+             (b.game==='snake'&&![60,100].includes(b.size)))throw fail(400,'Invalid table');
+          const feePercent=fees?.rates?.[b.game]?.[b.count]??15;
+          if(!Number.isInteger(feePercent)||feePercent<0||feePercent>30)throw fail(409,'Invalid server fee');
+          r={code:id,gameType:b.game,count:b.count,size:b.game==='snake'?b.size:0,mode:b.mode,stakePaise:b.stakePaise,
+            feePercent,host:u.id,stage:'waiting',players:[],revision:0,createdAt:Date.now(),status:'Waiting for players'};
+          r.dueAt=r.createdAt+(r.mode==='friends'?60000:WAIT);
+          if(r.mode==='online') {
+            const q=await t.get(pool(r)),other=q&&await t.get(roomPath(q.code));
+            if(other?.stage==='waiting'&&other.dueAt>Date.now()&&other.players.length<other.count)r=other;
+            else t.set(pool(r),{code:r.code});
+          }
+        }
+        if(!r||r.stage!=='waiting'||r.dueAt<=Date.now()||r.gameType!==b.game||r.stakePaise!==b.stakePaise||
+           r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Table or fee changed');
+        const color=engines[b.game].colors(r.count).find(c=>!r.players.some(p=>p.color===c));
+        if(!color)throw fail(409,'Table full');
+        const p={id:u.id,name:String(u.name||'Player').slice(0,20),computer:false,color,diceValue:1};
+        await debitGameEntry(t,{...seat(r,p),stakePaise:r.stakePaise});
+        r={...r,players:[...r.players,p]};
+        t.set(member(u.id),{code:r.code});
+        if(r.players.length===r.count||r.mode==='bots')r=await begin(t,r);
+      }else{
+        r=active;
+        if(!r||r.code!==b.code||r.gameType!==b.game||terminal(r)||r.revision!==b.revision)throw fail(409,'Refresh match state');
+        if(b.action==='leave'&&r.stage==='waiting'){
+          r={...r,stage:'cancelled',status:'Waiting table closed. Entries refunded.'};
+          r=await settle(t,r,null);
+        }else{
+          if(r.stage!=='playing'||Date.now()>=r.dueAt)throw fail(409,'Refresh match state');
+          r=await next(t,r,b,u);
+        }
+      }
+      t.set(receipt,{signature,code:r.code});
+      return save(t,r);
+    });
+  }
+  async function tick() {
+    const timers=await store.list('cashBoardTimers',{limit:100,sort:'priority'});
+    await Promise.all(timers.filter(row=>-row.priority<=Date.now()).map(row=>advance(row.code)));
+  }
+  return {state,command,tick};
+}
+module.exports.makeCashService=makeCashService;

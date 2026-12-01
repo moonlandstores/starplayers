@@ -2,7 +2,7 @@ const {hasAccess}=require('../access-pass');
 'use strict';
 const crypto=require('node:crypto');
 const {settings}=require('../practice-admin');
-const {makeService}=require('./service');
+const {makeService,makeCashService}=require('./service');
 const {addFriend,friendIds}=require('./friends');
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function startAviatorRounds(io){
@@ -41,8 +41,35 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
  app.get('/api/board-live/lobby',aut,rate(240,60000),wrap(async(req,res)=>{const game=req.query.game,[u,s]=await context(req,game);const online=s.ping(u,game),room=s.active(u.id);const ids=await friendIds(store,u.id);const friends=(await Promise.all(ids.map(id=>store.get('players/'+id)))).filter(p=>p?.password&&!p.suspended&&!p.archived).map(p=>({id:p.id,name:p.name,status:s.available(p.id,game)?'Available':s.online(p.id)?'Busy':'Offline'}));res.json({online,room:room?s.snapshot(room,u.id):null,friends,invites:s.incoming(u.id,game)});}));
  app.get('/api/board-live/state',aut,rate(240,60000),wrap(async(req,res)=>{const [u,s]=await context(req,req.query.game);s.ping(u,req.query.game);const r=s.active(u.id);res.json({room:r?s.snapshot(r,u.id):null});}));
  app.post('/api/board-live/command',aut,rate(120,60000),wrap(async(req,res)=>res.json(await commandFor(req.player,req.body))));
+ const cashEnabled=process.env.CASH_WALLET_ENABLED==='true' && typeof store.dueAviator==='function';
+ let cash;
+ const getCash=()=>cash??=makeCashService(store);
+ async function paidState(room,uid){
+   return room?(await getService()).snapshot(room,uid):null;
+ }
+ if(cashEnabled){
+   app.get('/api/cash/board/state',aut,rate(120,60000),wrap(async(req,res)=>{
+     const room=await (await getCash()).state(req.player.id);
+     res.json({room:await paidState(room,req.player.id)});
+   }));
+   app.post('/api/cash/board/command',aut,rate(120,60000),wrap(async(req,res)=>{
+     const room=await (await getCash()).command(req.player,req.body);
+     res.json({room:await paidState(room,req.player.id)});
+   }));
+ }
  function attachSocket(io){
-  const aviator=startAviatorRounds(io);
+  const aviator=cashEnabled?null:startAviatorRounds(io);
+  if(cashEnabled){
+    let busy=false;
+    const worker=setInterval(async()=>{
+      if(busy)return;
+      busy=true;
+      try{await (await getCash()).tick();}catch(err){console.error('Paid board update:',err.message);}
+      finally{busy=false;}
+    },750);
+    worker.unref?.();
+    io.httpServer?.once('close',()=>clearInterval(worker));
+  }
   app.locals.broadcastMatka=()=>io.to('game:matka').emit('matka:updated',{at:Date.now()});
   io.use(async(socket,next)=>{
    try{
@@ -59,7 +86,7 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
   });
   io.on('connection',socket=>{
    connectedSockets.add(socket);
-   socket.on('aviator:watch',async ack=>{try{const player=await access({player:socket.data.player},'aviator');socket.data.player=player;socket.join('game:aviator');socket.emit('aviator:state',{...aviator.snapshot(),serverTime:Date.now()});if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
+   if(aviator) socket.on('aviator:watch',async ack=>{try{const player=await access({player:socket.data.player},'aviator');socket.data.player=player;socket.join('game:aviator');socket.emit('aviator:state',{...aviator.snapshot(),serverTime:Date.now()});if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
    socket.on('matka:watch',async ack=>{try{const player=await access({player:socket.data.player},'matka');socket.data.player=player;socket.join('game:matka');if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
    socket.on('board:command',async(payload,ack)=>{
     if(!socket.data.game||payload?.game!==socket.data.game){if(typeof ack==='function')ack({ok:false,message:'Join this game before sending commands.'});return;}

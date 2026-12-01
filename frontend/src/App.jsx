@@ -11,6 +11,7 @@ import { connectSocket, disconnectSocket } from './socket.js';
 import {
   api,
   readPractice,
+  readCashState,
   writePractice,
   loadPlayer,
   savePractice,
@@ -681,6 +682,22 @@ function Lobby({ player, onLogout, status, refresh }) {
   const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState('');
   const unlocked = !!status?.gameUnlocked;
+  const [cash,setCash]=useState(null);
+  useEffect(()=>{
+    if(!status?.cashMode)return;
+    let active=true,sequence=0;
+    async function sync(){
+      const index=++sequence;
+      try {
+        const wallet=await readCashState();
+        if(active && index===sequence)setCash(wallet);
+      } catch {if(active && index===sequence)setCash(null);}
+    }
+    sync();
+    const timer=setInterval(()=>{if(!document.hidden)sync();},5000);
+    window.addEventListener('focus',sync);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',sync);};
+  },[status?.cashMode,player._id]);
 
   useEffect(() => {
     refreshGameWallet().catch(() => {});
@@ -722,7 +739,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         </button>
         <strong className="sp-brand">☆ StarPlayers</strong>
         <button className="sp-balance" onClick={() => go('wallet')}>
-          ₹{Number(coins).toLocaleString('en-IN')}
+          {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
         </button>
       </header>
       {menu && (
@@ -733,7 +750,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         </div>
       )}
       <div className="sp-lobby-content">
-        {status && !unlocked && <AccessPanel status={status} refresh={refresh} />}
+        {status && !status.cashMode && !unlocked && <AccessPanel status={status} refresh={refresh} />}
         {['home', 'games'].includes(page) ? (
           <>
             {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
@@ -779,6 +796,12 @@ function Lobby({ player, onLogout, status, refresh }) {
               <button onClick={onLogout}>Logout</button>
             </div>
           </section>
+        ) : status?.cashMode && page==='wallet' ? (
+          <section className="sp-panel"><h2>Wallet</h2>
+            {cash ? <><p>Available ₹{(cash.cashPaise/100).toFixed(2)}</p>
+              <p>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</p>
+              <p>Withdrawal pending ₹{(cash.heldPaise/100).toFixed(2)}</p></> : <p>Syncing wallet…</p>}
+          </section>
         ) : (
           <PracticePanel
             key={page}
@@ -812,7 +835,7 @@ function GameFallback() {
   );
 }
 
-function Game({ type }) {
+function Game({ type, cashMode }) {
   const navigate = useNavigate();
   const [coins, setCoins] = useState(readPractice);
 
@@ -840,7 +863,7 @@ function Game({ type }) {
   return (
     <Suspense fallback={<GameFallback />}>
       {type === 'aviator' ? (
-        <AviatorGame walletCoins={coins} onWalletChange={update} onExit={exit} />
+        <AviatorGame key={String(cashMode)} cashMode={cashMode} walletCoins={coins} onWalletChange={update} onExit={exit} />
       ) : type === 'ludo' ? (
         <LudoGame onExit={exit} />
       ) : type === 'snake' ? (
@@ -855,7 +878,7 @@ function Game({ type }) {
 function Gate({ type, status }) {
   if (status) {
     return status.gameUnlocked && status.settings?.games?.[type] ? (
-      <Game type={type} />
+      <Game type={type} cashMode={status.cashMode} />
     ) : (
       <Navigate to="/" replace />
     );
@@ -885,7 +908,8 @@ function Shell() {
   }, [player]);
 
   const refresh = async () => {
-    const s = await withTimeout(api('/practice/status'), 7000);
+    const [s,health] = await Promise.all([withTimeout(api('/practice/status'),7000),withTimeout(api('/health'),7000)]);
+    s.cashMode = health.realMoney === true;
     await syncGrants(s);
     setStatus(s);
     return s;

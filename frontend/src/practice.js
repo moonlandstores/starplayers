@@ -11,3 +11,13 @@ export function savePractice(){if(!currentId)return;try{const state={applied,sha
 export function clearPlayer(){for(const k of [...localKeys,'token','adminToken'])localStorage.removeItem(k);currentId=null;applied=0;shared=false;pending=0;generation++;}
 export function loadPlayer(player){if(currentId)savePractice();let state={};try{state=JSON.parse(localStorage.getItem('practice:'+player._id)||'{}');}catch{}clearPlayer();currentId=player._id;applied=Number.isSafeInteger(state.applied)?state.applied:0;localStorage.setItem('user',JSON.stringify({_id:player._id,username:player.username,coins:typeof state.coins==='number'&&Number.isFinite(state.coins)&&state.coins>=0&&Number.isSafeInteger(state.applied)?state.coins:0}));for(const k of localKeys.slice(1))if(Number.isSafeInteger(state.applied)&&typeof state[k]==='string')localStorage.setItem(k,state[k]);window.addEventListener('pagehide',savePractice);}
 export async function syncGrants(status){if(!currentId||status.id!==currentId)return;if(status.localMatka||status.sharedGameWallet){shared=true;await refreshGameWallet();return;}const total=status.topups+status.bonus+(status.adjustments||0);if(Number.isSafeInteger(total)&&total>applied){const delta=total-applied;applied=total;writePractice(readPractice()+delta);}}
+
+// Cash balance is always fetched for the current authenticated session.
+export async function readCashState() {
+  const session=generation;
+  const snapshot=await api('/cash/state');
+  if(session!==generation) throw Error('Session changed');
+  if(!Number.isSafeInteger(snapshot.cashPaise)||snapshot.cashPaise<0||
+      !snapshot.round||!Array.isArray(snapshot.panels))throw Error('Cash wallet unavailable');
+  return snapshot;
+}

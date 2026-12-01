@@ -93,6 +93,40 @@ function settleOne(state, betId, amount, multiplier, mode = 'manual') {
 
 export function aviatorReducer(state, action) {
   const now = action.now ?? Date.now();
+  if(state.cashMode){
+    if(action.type==='SYNC_SERVER'){
+      const r=action.round;
+      if(!r || (state.streamId===r.streamId && r.serverNow<state.lastPacketTime))return state;
+      return {...state,streamId:r.streamId,lastPacketTime:r.serverNow,roundId:r.roundId,
+        phase:r.phase,phaseStarted:r.phaseStarted,phaseEnds:r.phaseEnds,clock:r.serverNow,
+        multiplier:r.multiplier,crashPoint:r.crashPoint,history:r.history||[],
+        totalFlights:state.totalFlights+Number(r.phase==='crashed'&&(state.phase!=='crashed'||state.roundId!==r.roundId))};
+    }
+    if(action.type==='CASH_NOTICE')return notice(state,action.message);
+    if(action.type==='CASH_ACCOUNT'){
+      const {panels,cashPaise,lastPayout}=action.snapshot;
+      let records=state.records;
+      for(const ticket of panels){
+        const receipt=ticket?.receipt;
+        if(!receipt||records.some(row=>row.id===receipt.betId))continue;
+        records=appendRecord(records,{id:receipt.betId,round:ticket.roundId,
+          amount:-ticket.entryReceipt.deltaPaise/100,paid:receipt.deltaPaise/100,
+          multiplier:receipt.multiplierHundredths/100,result:receipt.kind==='payout'?'cashout':'lost'});
+      }
+      return {...state,credits:cashPaise/100,records,lastPayout,
+        totalWins:records.filter(row=>row.result==='cashout').length,
+        bets:state.bets.map((b,index)=>{
+          const ticket=panels[index];
+          if(!ticket || Number(ticket.roundId)!==state.roundId)return {...b,status:'idle',forRound:null};
+          const receipt=ticket.receipt;
+          return {...b,amount:-ticket.entryReceipt.deltaPaise/100,forRound:Number(ticket.roundId),
+            autoMode:ticket.target!=null,autoTarget:ticket.target==null?b.autoTarget:ticket.target/100,
+            status:receipt?(receipt.kind==='payout'?'cashed':'lost'):(state.phase==='waiting'?'queued':'active'),
+            paid:(receipt?.deltaPaise||0)/100,exitMult:receipt?.multiplierHundredths/100};
+        })};
+    }
+    if(!['SET_AMOUNT','SET_AUTO_MODE','SET_AUTO_TARGET','SET_AUTO_REPEAT'].includes(action.type))return state;
+  }
   switch (action.type) {
     case 'SYNC_SERVER': {
       const round = action.round;
