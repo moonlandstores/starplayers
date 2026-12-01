@@ -1,3 +1,5 @@
+import {api} from '../../practice.js';
+import {readBoardCashPaise} from '../Saanp-Seedhi/snakeWallet.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { lobbyStatus, socketCommand } from './playOnline.js';
@@ -477,4 +479,132 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
       )}
     </div>
   );
+}
+export function BoardGameEntry({game,onExit,SnakeBoard,children}) {
+  const [mode,setMode]=useState('loading');
+  const [attempt,retry]=useState(0);
+  const [practice,setPractice]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    api('/health').then(info=>{
+      if(typeof info.realMoney!=='boolean')throw Error('Invalid game status');
+      if(active)setMode(info.realMoney?'cash':'practice');
+    }).catch(()=>{if(active)setMode('error');});
+    return ()=>{active=false;};
+  },[attempt]);
+  if(mode==='practice'||practice)return children;
+  if(mode==='cash')return <CashBoard game={game} onBack={onExit} SnakeBoard={SnakeBoard} onPractice={()=>setPractice(true)}/>;
+  return <section className="bl-card" role="status">{mode==='error'
+    ? <><p>Game connection unavailable.</p><button onClick={()=>{setMode('loading');retry(n=>n+1);}}>Retry</button></>
+    : 'Connecting to game…'}</section>;
+}
+
+const rupees=paise=>'₹'+(paise/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const closed=r=>r && ['finished','cancelled'].includes(r.stage);
+
+function CashBoard({game,onBack,SnakeBoard,onPractice}) {
+  const [room,setRoom]=useState(null),[ready,setReady]=useState(false);
+  const [dismissed,setDismissed]=useState(null),[mode,setMode]=useState('online');
+  const [count,setCount]=useState(2),[size,setSize]=useState(100);
+  const [entry,setEntry]=useState('100'),[code,setCode]=useState('');
+  const [rates,setRates]=useState(null),[balance,setBalance]=useState(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[card,setCard]=useState('');
+  const lock=useRef(false),version=useRef(0),alive=useRef(false),retry=useRef(null);
+  const cashVersion=useRef(0);
+  const refreshWallet=useCallback(async()=>{
+    const n=++cashVersion.current;
+    try{const value=await readBoardCashPaise();if(alive.current&&n===cashVersion.current)setBalance(value);}
+    catch{if(alive.current&&n===cashVersion.current)setBalance(null);}
+  },[]);
+  useEffect(()=>{
+    alive.current=true;
+    let active=true,timer;
+    async function poll(){
+      const n=version.current;
+      try{
+        const result=await api('/cash/board/state');
+        if(active&&!lock.current&&n===version.current){
+          setRoom(result.room);setReady(true);
+        }
+      }catch(e){if(active&&n===version.current)setReady(false);}
+      if(active)timer=setTimeout(poll,document.hidden?5000:1200);
+    }
+    async function config(){
+      try{const data=await api('/game-fees');if(active)setRates(data.rates);}
+      catch{if(active)setRates(null);}
+    }
+    poll();config();
+    const feeTimer=setInterval(()=>{if(!document.hidden){config();refreshWallet();}},15000);
+    window.addEventListener('focus',refreshWallet);
+    return ()=>{active=false;alive.current=false;version.current++;clearTimeout(timer);clearInterval(feeTimer);window.removeEventListener('focus',refreshWallet);};
+  },[game,refreshWallet]);
+  useEffect(()=>{refreshWallet();},[room?.code,room?.stage,refreshWallet]);
+  const r=closed(room)&&(room.code===dismissed||room.gameType!==game)?null:room;
+  const feePercent=r?.feePercent??rates?.[game]?.[count];
+  const stake=/^\d+(\.\d{1,2})?$/.test(entry)?Math.round(Number(entry)*100):0;
+  const canEnter=ready&&!busy&&stake>0&&stake<=10000000&&Number.isInteger(feePercent)&&balance!==null&&balance>=stake;
+  async function send(action,fields={}){
+    if(lock.current||!ready)return;
+    lock.current=true;version.current++;setBusy(true);setError('');
+    const payload={game,action,...fields};
+    const signature=JSON.stringify(payload);
+    if(retry.current?.signature!==signature)retry.current={signature,requestId:crypto.randomUUID()};
+    try{
+      const result=await api('/cash/board/command',{...payload,requestId:retry.current.requestId});
+      retry.current=null;
+      if(alive.current){setRoom(result.room);setCard('');setDismissed(null);refreshWallet();}
+    }catch(e){
+      if(e.status>=400 && e.status<500)retry.current=null;
+      if(alive.current)setError(e.message);
+      try{
+        const latest=await api('/cash/board/state');
+        if(alive.current){setRoom(latest.room);refreshWallet();}
+      }catch{if(alive.current)setReady(false);}
+    }finally{version.current++;lock.current=false;if(alive.current)setBusy(false);}
+  }
+  const act=(name,extra)=>send(name,{code:r.code,revision:r.revision,...extra});
+  const me=r?.meColor;
+  const turn=game==='ludo'?r?.turn:r?.game?.players?.[r.game.currentIndex]?.id;
+  const myTurn=ready&&!busy&&r?.stage==='playing'&&turn===me;
+  const info=<>{!ready&&<p role="status">Connecting to match…</p>}
+    {error&&<p role="alert">{error}</p>}
+    <p>Available balance · {balance===null?'Syncing…':rupees(balance)}</p></>;
+  if(!r)return <section className="bl-card"><h2>{game==='ludo'?'Ludo':'Saanp-Sidhi'}</h2>{info}
+    <label>Table <select value={mode} onChange={e=>setMode(e.target.value)}>
+      <option value="online">Online players</option><option value="friends">Private room</option><option value="bots">Computer players</option></select></label>
+    <label> Seats <select value={count} onChange={e=>setCount(Number(e.target.value))}>{[2,3,4].map(n=><option key={n}>{n}</option>)}</select></label>
+    {game==='snake'&&<label> Tiles <select value={size} onChange={e=>setSize(Number(e.target.value))}><option>60</option><option>100</option></select></label>}
+    <p><label>Entry (₹) <input inputMode="decimal" value={entry} onChange={e=>setEntry(e.target.value)}/></label></p>
+    <p>Platform fee · {Number.isInteger(feePercent)?feePercent+'%':'Loading…'}</p>
+    {mode!=='friends'&&<p>{mode==='bots'?'Computer-controlled seats use funded entries.':'Open seats can fill with computer players after 15 seconds.'}</p>}
+    <button disabled={!canEnter} onClick={()=>send('create',{count,size,mode,stakePaise:stake,feePercent})}>Enter for {rupees(stake)}</button>
+    {mode==='friends'&&<p><label>Room code <input maxLength={24} value={code} onChange={e=>setCode(e.target.value.trim().toUpperCase())}/></label>
+      <button disabled={!canEnter||!/^[A-F0-9]{24}$/.test(code)} onClick={()=>send('join',{code,stakePaise:stake,feePercent})}>Join for {rupees(stake)}</button></p>}
+    <button onClick={onPractice}>Play practice</button> <button onClick={onBack}>Back</button></section>;
+  if(r.gameType!==game)return <section className="bl-card"><p>Resume your active {r.gameType==='snake'?'Saanp-Sidhi':'Ludo'} match from the lobby.</p><button onClick={onBack}>Lobby</button></section>;
+  const winner=r.players.find(p=>p.color===r.settlement?.winnerColor);
+  return <div className="bl-match"><section className="bl-card">{info}
+    <p>Entry {rupees(r.stakePaise)} · Fee {r.feePercent}%</p>
+    <p>{r.players.map(p=>p.name+(p.computer?' (computer)':p.color===me?' (you)':'')).join(' · ')}</p>
+    {r.stage==='waiting'&&<><h2>Waiting for players · {r.players.length}/{r.count}</h2>
+      {r.mode==='friends'&&<p>Room code <strong>{r.code}</strong></p>}
+      <button disabled={busy||!ready} onClick={()=>act('leave')}>Cancel table and refund entries</button></>}
+    {closed(r)&&<><h2>{r.settlement?.refunded?'Entry refunded':winner?.name+' wins'}</h2>
+      <p>{r.settlement?.refunded?rupees(r.stakePaise)+' returned to each funded seat.':
+        'Winner payout '+rupees(r.settlement.prizePaise)+' · Platform fee '+rupees(r.settlement.feePaise)}</p>
+      <button onClick={()=>{setDismissed(r.code);setError('');}}>Choose next match</button></>}
+    <button onClick={onBack}>{closed(r)?'Lobby':'Back to lobby · resume later'}</button>
+    </section>
+    {r.stage==='playing'&&(game==='ludo'?<LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
+      canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
+      movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
+      onExit={onBack} modeLabel="Paid match" status={r.status}/>:
+      <section className="bl-card bl-snake"><p>{r.status} · Dice {r.game.lastDice||'—'}</p>
+        <div className="snk-board-frame"><SnakeBoard game={r.game} selectTarget={myTurn?card:null}
+          onTileClick={tile=>{if(myTurn&&card==='drop')act('card',{card:'drop',target:tile});}}/></div>
+        <button disabled={!myTurn} onClick={()=>act('roll')}>Roll dice</button>
+        {myTurn&&<><button onClick={()=>act('card',{card:'shield'})}>Shield</button>
+          <button onClick={()=>setCard('swap')}>Swap</button><button onClick={()=>setCard('drop')}>Trap</button>
+          {card==='swap'&&r.game.players.filter(p=>p.id!==me).map(p=><button key={p.id} onClick={()=>act('card',{card:'swap',target:p.id})}>{p.name}</button>)}</>}
+      </section>)}</div>;
 }

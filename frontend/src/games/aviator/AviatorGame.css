@@ -183,3 +183,63 @@
   .av-arena-flying .av-plot::before { content: none; }
   .av-chart .av-desktop-rays { display: inline; }
 }
+
+@media (max-width: 760px) {
+  .av-root .av-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    height: auto;
+  }
+
+  .av-root .av-header .av-brand {
+    flex: 1 1 88px;
+    min-width: 88px;
+  }
+
+  .av-root .av-header .av-brand img {
+    width: clamp(72px, 23vw, 124px);
+    max-width: 100%;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .av-root .av-header .av-header-right {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+    gap: clamp(4px, 1.6vw, 10px);
+  }
+
+  .av-root .av-header .av-demo-balance {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    white-space: nowrap;
+    line-height: 1.1;
+  }
+
+  .av-root .av-header .av-demo-balance span {
+    font-size: clamp(15px, 4.2vw, 20px);
+  }
+
+  .av-root .av-header .av-demo-balance small {
+    display: block;
+    font-size: 9px;
+    letter-spacing: .08em;
+    line-height: 1;
+  }
+
+  .av-root .av-header .av-sound-button,
+  .av-root .av-header .av-menu-button {
+    position: static;
+    flex: none;
+    margin: 0;
+  }
+}

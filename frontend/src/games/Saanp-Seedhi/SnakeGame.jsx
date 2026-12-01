@@ -1,3 +1,4 @@
+import { BoardGameEntry } from '../shared/BoardLive.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   SNAKE_COLORS, SNAKE_MAPS, REACTIONS, boardDimensions, cellCoordinates,
@@ -312,7 +313,13 @@ function CoinBadge({ icon, children }) {
   return <span className="snk-top-pill"><span>{icon}</span> {children}</span>;
 }
 
-export default function SnakeGame({ onExit }) {
+export default function SnakeGame({onExit}) {
+  return <BoardGameEntry game="snake" onExit={onExit} SnakeBoard={SnakeBoard}>
+    <PracticeSnakeGame onExit={onExit} />
+  </BoardGameEntry>;
+}
+
+function PracticeSnakeGame({ onExit }) {
   const inviteCode = new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('room') || '';
   const [stage, setStage] = useState('lobby');
   const [mode, setMode] = useState('matchmaking');

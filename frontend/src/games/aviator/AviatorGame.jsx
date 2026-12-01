@@ -793,7 +793,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
           </aside>
         </div>
         <footer className="av-footer">
-          <span>AZAR GAMES • AVIATOR</span>
+          <span>StarPlayers Aviator</span>
           <span>Connected to wallet balance</span>
         </footer>
       </div>

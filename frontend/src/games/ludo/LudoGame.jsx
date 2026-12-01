@@ -1,3 +1,4 @@
+import { BoardGameEntry } from '../shared/BoardLive.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
@@ -92,7 +93,13 @@ function safeSound(key) {
   }
 }
 
-export default function LudoGame({ onExit }) {
+export default function LudoGame({onExit}) {
+  return <BoardGameEntry game="ludo" onExit={onExit} >
+    <PracticeLudoGame onExit={onExit} />
+  </BoardGameEntry>;
+}
+
+function PracticeLudoGame({ onExit }) {
   const storedUser = getStoredUser();
   const initialRoom = getInitialRoomCode();
   const [mode, setMode] = useState(initialRoom ? 'friends' : 'online');
