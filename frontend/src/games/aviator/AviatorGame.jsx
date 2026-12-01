@@ -5,7 +5,7 @@ import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
 import spinnerUrl from './assets/images/round-spinner.png';
 import planeUrl from './assets/images/plane-red.png';
-import logoUrl from './assets/images/starplayers-logo.png';
+import logoUrl from './assets/images/aviator-logo.png';
 import './AviatorGame.css';
 
 function multColor(v) {
