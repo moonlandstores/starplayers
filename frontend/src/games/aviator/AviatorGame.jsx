@@ -738,9 +738,21 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
       await syncCash();
       if(alive)timer=setTimeout(poll,1500);
     }
-    poll();window.addEventListener('focus',syncCash);
-    return ()=>{alive=false;request.current++;clearTimeout(timer);window.removeEventListener('focus',syncCash);};
-  },[cashMode,sharedConnected,state.roundId]);
+    const socket=getSocket();
+    const visible=()=>{if(document.visibilityState==='visible')syncCash();};
+    socket?.on('aviator:cash:changed',syncCash);
+    window.addEventListener('focus',syncCash);
+    document.addEventListener('visibilitychange',visible);
+    poll();
+    return ()=>{
+      alive=false;
+      request.current++;
+      clearTimeout(timer);
+      socket?.off('aviator:cash:changed',syncCash);
+      window.removeEventListener('focus',syncCash);
+      document.removeEventListener('visibilitychange',visible);
+    };
+  },[cashMode,sharedConnected,state.roundId,state.phase]);
   async function action(a){
     if(!cashMode||!['PLACE','CASH_OUT','CANCEL'].includes(a.type)){dispatch(a);return;}
     if(a.type==='CANCEL'||pending.current.has(a.id)||cashReady!==state.roundId)return;
