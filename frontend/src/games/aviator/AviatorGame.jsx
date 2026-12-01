@@ -1,6 +1,6 @@
 import {api,readCashState} from '../../practice.js';
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { aviatorReducer, formatCredits, liveMultiplier, makeInitialState, msForMultiplier } from './aviatorEngine.js';
+import { aviatorReducer, formatCredits, K_PER_MS, liveMultiplier, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
 import spinnerUrl from './assets/images/round-spinner.png';
@@ -68,22 +68,24 @@ function takeoffProgress(seconds) {
     + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
 }
 
-// The plane climbs to the top exactly when the multiplier reaches CLIMB_TARGET_X,
+// The plane's height is driven by the multiplier shown on screen:
+// it climbs from 1.00x and reaches the top exactly at CLIMB_TARGET_X,
 // then cruises with a cosine wave (down and back up) for the rest of the flight.
 const CLIMB_TARGET_X = 2;          // top of the climb at 2.00x
 const CRUISE_WAVE_UNITS = 96;      // how far the wave dips, in SVG units (viewBox height 410)
 const CRUISE_WAVE_PERIOD_S = 8;    // one full down-and-up cycle, in seconds
-// Climb time comes from the same curve as the multiplier (msForMultiplier),
-// so the plane is always at the top at 2.00x, whatever K_PER_MS is.
-const CLIMB_SECONDS = msForMultiplier(CLIMB_TARGET_X) / 1000;
 
-function drawFlight(seconds, image, lines, fill, maxTravel) {
-  const t = Math.max(0, seconds);
-  // The 8-sample takeoff profile is squeezed into CLIMB_SECONDS.
-  // Hermite interpolation keeps velocity continuous between samples.
-  const progress = takeoffProgress((t / CLIMB_SECONDS) * 8);
+function drawFlight(multiplier, image, lines, fill, maxTravel) {
+  const lnM = Math.log(Math.max(1, multiplier || 1));
+  const lnTop = Math.log(CLIMB_TARGET_X);
+  // Climb fraction: 0 at 1.00x, 1 at 2.00x (ln-based = proportional to flight time).
+  const c = Math.min(1, lnM / lnTop);
+  // Smoothstep: gentle takeoff, steady climb, eases into the top exactly at 2.00x.
+  const progress = c * c * (3 - 2 * c);
+  // Seconds flown since 2.00x, from the same curve (K_PER_MS) as the multiplier.
+  const cruiseSeconds = Math.max(0, lnM - lnTop) / K_PER_MS / 1000;
   // Cosine wave starts at 0 exactly at the top, so there is no jump: 0 → 1 → 0 …
-  const cruiseAngle = (Math.max(0, t - CLIMB_SECONDS) * 2 * Math.PI) / CRUISE_WAVE_PERIOD_S;
+  const cruiseAngle = (cruiseSeconds * 2 * Math.PI) / CRUISE_WAVE_PERIOD_S;
   const dip = (1 - Math.cos(cruiseAngle)) / 2;
   const dx = maxTravel * (progress + 0.075 * dip);
   const x = 86 + dx;
@@ -117,14 +119,15 @@ function flyAway(image, finish) {
 // Blade bounds in the 150 x 74 side-view sprite. The nose hub stays on the fuselage.
 const bladeMask = 'M128 8H146V31H131L128 25Z M133 42H146V66H133Z';
 
-function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
+function FlightArtwork({ flying, crashed, startedAt, multiplier, clockRef }) {
   const plane = useRef(null);
   const wasFlying = useRef(false);
   const [departed, setDeparted] = useState(false);
   const trail = useRef(null);
   const fill = useRef(null);
-  const latestTime = useRef(serverNow);
-  useLayoutEffect(() => { latestTime.current = serverNow; }, [serverNow]);
+  // Latest server multiplier, read every frame without restarting the animation.
+  const latestMult = useRef(multiplier);
+  useLayoutEffect(() => { latestMult.current = multiplier; }, [multiplier]);
   useLayoutEffect(() => {
     const image = plane.current;
     if (crashed) {
@@ -143,26 +146,26 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
       travel = Math.max(0, Math.min(667, (900 - 86 - nose - 12) / 1.075));
     };
     measure();
-    const draw = (seconds) => drawFlight(seconds, image, lines, area, travel);
+    const draw = (mult) => drawFlight(mult, image, lines, area, travel);
     wasFlying.current = flying;
     image.style.visibility = 'visible';
     if (!flying) {
-      draw(0);
+      draw(1);
       return;
     }
-    // Sync once at takeoff (or mid-round join), then use the monotonic frame clock.
-    const offset = Math.max(0, (latestTime.current - startedAt) / 1000) || 0;
-    const origin = performance.now();
+    // Every frame: the same live multiplier the player sees on screen,
+    // so the plane is at the top exactly when the number shows 2.00x.
     let frame;
-    function animate(now) {
-      draw(offset + Math.max(0, now - origin) / 1000);
+    function animate() {
+      const round = { phase: 'flying', phaseStarted: startedAt, multiplier: latestMult.current };
+      draw(liveMultiplier(round, readClock(clockRef)));
       frame = requestAnimationFrame(animate);
     }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(image.parentElement);
-    animate(origin);
+    animate();
     return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
-  }, [flying, crashed, startedAt]);
+  }, [flying, crashed, startedAt, clockRef]);
 
   return (
     <>
@@ -307,7 +310,8 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
             <circle key={`y-${i}`} cx="47" cy={345 - i * 43} r="4.4" fill="#27aaff" />
           ))}
         </svg>
-        <FlightArtwork key={state.roundId} flying={flying} crashed={crashed} startedAt={state.phaseStarted} serverNow={syncedNow} />
+        <FlightArtwork key={state.roundId} flying={flying} crashed={crashed} startedAt={state.phaseStarted}
+          multiplier={state.multiplier} clockRef={clockRef} />
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
             <RoundSpinner />
