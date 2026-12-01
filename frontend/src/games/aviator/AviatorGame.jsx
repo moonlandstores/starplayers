@@ -30,11 +30,12 @@ function SoundIcon({ muted = false }) {
 
 const LOBBY_DISPLAY_BASE = 813;
 
-function flightGlow(multiplier) {
-  if (multiplier >= 15) return '#22d875';
-  if (multiplier >= 10) return '#fa2144';
-  if (multiplier >= 2) return '#9338db';
-  return '#309cd8';
+const flightColors = ['#398eb8', '#8450c9', '#2888de', '#e23f59', '#28b879'];
+function flightColorBand(multiplier) {
+  if (multiplier >= 15) return 4;
+  if (multiplier >= 10) return 3;
+  if (multiplier >= 5) return 2;
+  return multiplier >= 2 ? 1 : 0;
 }
 
 function desktopRayPath(seconds) {
@@ -54,21 +55,26 @@ function desktopRayPath(seconds) {
 }
 
 // The trail and the airplane share a clock and a single quadratic arc.
-function drawFlight(seconds, image, lines, fill) {
-  // Smoothly approach cruising height without snapping at a screen boundary.
+function drawFlight(seconds, image, lines, fill, maxTravel) {
   const t = Math.max(0, seconds);
-  const progress = Math.tanh(t / 4.6);
-  const cruise = progress ** 5;
-  const dx = 655 * progress + 13 * cruise * Math.sin(t * 0.72);
-  const rise = 39 * progress + 246 * progress ** 1.55;
-  const y = 357 - rise + 11 * cruise * Math.sin(t * 0.78);
+  const riseSeconds = 2;
+  const fallSeconds = 3;
+  const ease = u => (1 - Math.cos(Math.PI * u)) / 2;
+  const progress = ease(Math.min(1, t / riseSeconds));
+  const phase = Math.max(0, t - riseSeconds) % (fallSeconds + riseSeconds);
+  const dip = phase <= fallSeconds
+    ? ease(phase / fallSeconds)
+    : 1 - ease((phase - fallSeconds) / riseSeconds);
+  const extraLift = ease(Math.min(1, Math.max(0, (t - 5) / riseSeconds)));
+  const dx = maxTravel * (0.96 * progress + 0.04 * extraLift + 0.075 * dip);
   const x = 86 + dx;
+  const y = 357 - 250 * progress ** 1.46 + 84 * dip - 23 * extraLift;
   const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
-  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 1.8 * cruise * Math.cos(t * 0.78)}deg)`;
+  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 5 * dip}deg)`;
 }
 
 function flyAway(image, finish) {
@@ -110,7 +116,15 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
     }
     const lines = trail.current.children;
     const area = fill.current;
-    const draw = (seconds) => drawFlight(seconds, image, lines, area);
+    // Keep the nose in frame, including on narrow phones and after rotation.
+    let travel;
+    const measure = () => {
+      const width = image.parentElement.clientWidth || 1;
+      const nose = 900 * image.offsetWidth * 0.76 / width;
+      travel = Math.max(0, Math.min(667, (900 - 86 - nose - 12) / 1.075));
+    };
+    measure();
+    const draw = (seconds) => drawFlight(seconds, image, lines, area, travel);
     wasFlying.current = flying;
     image.style.visibility = 'visible';
     if (!flying) {
@@ -125,8 +139,10 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
       draw(offset + Math.max(0, now - origin) / 1000);
       frame = requestAnimationFrame(animate);
     }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(image.parentElement);
     animate(origin);
-    return () => cancelAnimationFrame(frame);
+    return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
   }, [flying, crashed, startedAt]);
 
   return (
@@ -212,12 +228,13 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <stop offset="0" stopColor="#ff1148" stopOpacity=".68" />
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
-            <radialGradient id="avMultiplierGlow" cx="50%" cy="48%" r="44%">
-              {[['0', '.74'], ['.43', '.38'], ['1', '0']].map(([offset, opacity]) => (
-                <stop key={offset} offset={offset} stopOpacity={opacity}
-                  style={{ stopColor: flightGlow(state.multiplier), transition: 'stop-color 1.4s ease-in-out' }} />
-              ))}
-            </radialGradient>
+            {flightColors.map((color, index) => (
+              <radialGradient key={color} id={`avFlightTint${index}`} cx="50%" cy="48%" r="55%">
+                <stop offset="0" stopColor={color} stopOpacity=".74" />
+                <stop offset=".45" stopColor={color} stopOpacity=".38" />
+                <stop offset="1" stopColor={color} stopOpacity="0" />
+              </radialGradient>
+            ))}
           </defs>
           {desktop && flying && (
             <g className="av-takeoff-reveal" aria-hidden="true">
@@ -225,9 +242,11 @@ function FlightStage({ state, timeLeft, syncedNow }) {
               <path d={desktopRayPath(elapsed)} fill="#142029" />
             </g>
           )}
-          {flying && (
-            <rect className="av-takeoff-reveal" width="900" height="410" fill="url(#avMultiplierGlow)" />
-          )}
+          {flightColors.map((color, index) => (
+            <rect key={color} width="900" height="410" fill={`url(#avFlightTint${index})`}
+              style={{ opacity: flying && index === flightColorBand(state.multiplier) ? 1 : 0,
+                transition: 'opacity 1200ms ease-in-out' }} />
+          ))}
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
@@ -441,7 +460,7 @@ function DemoBetList({ state }) {
   return (
     <section className="av-list-panel">
       <div className="av-list-header">
-        <h3>{state.cashMode?'YOUR BET HISTORY':'YOUR PRACTICE BET HISTORY'}</h3>
+        <h3>YOUR BET HISTORY</h3>
         <span className="av-list-count">{state.records.length} personal records</span>
       </div>
       <div className="av-list-tabs">
@@ -484,7 +503,7 @@ function DemoBetList({ state }) {
           </tbody>
         </table>
       </div>
-      <p className="av-table-note">{state.cashMode?'Your confirmed round results.':'Only your own practice bets are shown here.'}</p>
+      <p className="av-table-note">{state.cashMode?'Your confirmed round results.':'Only your own bets are shown here.'}</p>
     </section>
   );
 }
@@ -499,6 +518,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   const [helpOpen, setHelpOpen] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
   const lastPhase = useRef(state.phase);
+  const flightHeard = useRef(null);
   const lastStatuses = useRef(state.bets.map((b) => b.status));
   const lastSyncedCredits = useRef(state.credits);
   const playedCountdown = useRef(-1);
@@ -584,6 +604,8 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   }, []);
 
   useEffect(() => {
+    const flightId = state.streamId + '/' + state.roundId;
+    if (state.phase === 'flying') flightHeard.current = flightId;
     if (lastPhase.current === state.phase) return;
     if (state.phase === 'flying') {
       play('takeoff');
@@ -592,6 +614,8 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
     }
     if (state.phase === 'crashed') {
       stop('engine');
+      if (flightHeard.current === flightId && lastPhase.current === 'flying') play('crash');
+      flightHeard.current = null;
       if (musicEnabled) play('ambient');
     }
     if (state.phase === 'waiting') {
@@ -600,7 +624,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
       if (musicEnabled) play('ambient');
     }
     lastPhase.current = state.phase;
-  }, [state.phase, play, stop, musicEnabled]);
+  }, [state.phase, state.roundId, state.streamId, play, stop, musicEnabled]);
 
   useEffect(() => {
     const next = state.bets.map((b) => b.status);
@@ -695,6 +719,13 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   return (
     <div className="av-root">
       <style>{`
+        .av-root .av-header {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;}
+        .av-root .av-header .av-brand img {max-width:100%;}
+        .av-root .av-header .av-header-right {display:flex; align-items:center; gap:6px;}
+        .av-root .av-header .av-demo-balance {display:flex; flex:none; flex-direction:row; align-items:baseline; gap:4px; white-space:nowrap;}
+        .av-root .av-header .av-demo-balance small {display:inline; letter-spacing:0;}
+        .av-root .av-header .av-menu {top:100%;}
+        .av-root .av-menu .av-menu-sound {display:flex; align-items:center; gap:8px;}
         @keyframes av-takeoff-reveal { from { opacity: 0; } to { opacity: 1; } }
         @media (prefers-reduced-motion: no-preference) {
           .av-root .av-takeoff-reveal, .av-root .av-ready {
@@ -728,20 +759,19 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
         <header className="av-header">
           <div className="av-brand">
             <img src={logoUrl} alt="Aviator" />
-            <button type="button" className="av-help-btn" aria-label="How to play" onClick={() => { play('tap'); setHelpOpen(true); }}>?</button>
           </div>
           <div className="av-header-right">
             <div className="av-demo-balance">
-              <span>₹{formatCredits(state.credits)}</span>
-              <small>WALLET</small>
+              <span>{formatCredits(state.credits)}</span>
+              <small>INR</small>
             </div>
-            <button type="button" aria-label="Sound on or off" className="av-sound-button" onClick={toggleSound}>
-              <SoundIcon muted={!enabled} />
-            </button>
-            <button type="button" className="av-menu-button" onClick={() => { play('tap'); setMenuOpen((v) => !v); }} aria-label="Open game menu">☰</button>
+            <button type="button" className="av-menu-button" onClick={() => { play('tap'); setMenuOpen((v) => !v); }} aria-label="Game menu" aria-expanded={menuOpen} aria-controls={menuOpen ? "av-game-menu" : undefined}>☰</button>
           </div>
           {menuOpen && (
-            <div className="av-menu">
+            <div className="av-menu" id="av-game-menu">
+              <button type="button" className="av-menu-sound" aria-label="Sound effects" aria-pressed={enabled} onClick={toggleSound}>
+                <SoundIcon muted={!enabled} /> Sound {enabled ? 'ON' : 'OFF'}
+              </button>
               <button onClick={() => { setMenuOpen(false); setHelpOpen(true); }}>ⓘ How to play</button>
               <button onClick={() => { setMenuOpen(false); setHistOpen(true); }}>◷ Round history</button>
               <button onClick={() => { setMusicEnabled((v) => !v); }}>{musicEnabled ? '♫ Music: ON' : '♫ Music: OFF'}</button>
