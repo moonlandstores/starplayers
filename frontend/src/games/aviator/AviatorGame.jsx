@@ -1,6 +1,6 @@
 import {api,readCashState} from '../../practice.js';
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { aviatorReducer, formatCredits, DOUBLING_MS, liveMultiplier, makeInitialState } from './aviatorEngine.js';
+import { aviatorReducer, formatCredits, K_PER_MS, liveMultiplier, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
 import { getSocket } from '../../socket.js';
 import spinnerUrl from './assets/images/round-spinner.png';
@@ -68,33 +68,35 @@ function takeoffProgress(seconds) {
     + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
 }
 
+// Takeoff follows continuous elapsed time between server updates.
 const CLIMB_HEIGHT = 250;
 const CRUISE_WAVE_UNITS = 132;
-const DESCENT_MS = 4000;
-const ASCENT_MS = 4000;
+const HALF_WAVE_MS = 4000;
+
+// Attachment point on the rear skid of the 150 × 74 plane sprite.
+const TAIL_X = 10 / 150;
+const TAIL_Y = 66 / 74;
+const tailOrigin = `${TAIL_X * 100}% ${TAIL_Y * 100}%`;
 
 function drawFlight(elapsedMs, image, lines, fill, maxTravel) {
-  const progress = Math.min(1, Math.max(0, elapsedMs / DOUBLING_MS));
-  const c = progress * progress * (3 - 2 * progress);
-  const phaseMs = Math.max(0, elapsedMs - DOUBLING_MS) % (DESCENT_MS + ASCENT_MS);
-  const angle = phaseMs <= DESCENT_MS
-    ? Math.PI * phaseMs / DESCENT_MS
-    : Math.PI + Math.PI * (phaseMs - DESCENT_MS) / ASCENT_MS;
-  const dip = (1 - Math.cos(angle)) / 2;
-  const dx = maxTravel * (c + 0.10 * dip);
-  const height = CLIMB_HEIGHT * c * c - CRUISE_WAVE_UNITS * dip;
+  const doublingMs = Math.LN2 / K_PER_MS;
+  const progress = Math.min(1, Math.max(0, elapsedMs / doublingMs));
+  // Start with positive lift and settle gently into the first crest at 2x.
+  const lift = 1 - (1 - progress) ** 3;
+  const advance = 1 - (1 - progress) ** 2;
+  const cruiseMs = Math.max(0, elapsedMs - doublingMs);
+  const dip = (1 - Math.cos(Math.PI * cruiseMs / HALF_WAVE_MS)) / 2;
+  const dx = maxTravel * (advance + 0.10 * dip);
+  const height = CLIMB_HEIGHT * lift - CRUISE_WAVE_UNITS * dip;
   const x = 86 + dx;
   const y = 357 - height;
-  // A quadratic Bézier with its control point on the baseline at half the
-  // distance IS the parabola y = h·(s)², so the trail exactly matches the path
-  // the plane flew. During the wave the curve flexes with the plane.
   const path = `M86 357 Q${86 + dx * 0.5} 357 ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
   // Nose tilts up as the climb steepens; tiny tilt with the wave.
-  image.style.transform = `translate(-24%, -56%) rotate(${-10 * c + 2 * dip}deg)`;
+  image.style.transform = `translate(${-TAIL_X * 100}%, ${-TAIL_Y * 100}%) rotate(${-10 * lift + 2 * dip}deg)`;
 }
 
 function flyAway(image, finish) {
@@ -138,7 +140,7 @@ function FlightArtwork({ flying, crashed, startedAt, clockRef }) {
     let travel;
     const measure = () => {
       const width = image.parentElement.clientWidth || 1;
-      const nose = 900 * image.offsetWidth * 0.76 / width;
+      const nose = 900 * image.offsetWidth * (1 - TAIL_X) / width;
       travel = Math.max(0, Math.min(667, (900 - 86 - nose - 12) / 1.10));
     };
     measure();
@@ -170,7 +172,7 @@ function FlightArtwork({ flying, crashed, startedAt, clockRef }) {
         </g>
       </svg>}
       {!(crashed && departed) && <div ref={plane} className="av-plane" aria-hidden="true"
-        style={{ animation: 'none', transition: 'none', transformOrigin: '24% 56%', zIndex: 2, filter: 'none', willChange: 'transform', aspectRatio: '150 / 74' }}>
+        style={{ animation: 'none', transition: 'none', transformOrigin: tailOrigin, zIndex: 2, filter: 'none', willChange: 'transform', aspectRatio: '150 / 74' }}>
         <svg viewBox="0 0 150 74" style={{ width: '100%', height: '100%', display: 'block' }}>
         <defs>
           <clipPath id="av-propeller-blades"><path d={bladeMask} /></clipPath>
