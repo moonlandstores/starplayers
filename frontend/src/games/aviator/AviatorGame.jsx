@@ -96,7 +96,7 @@ function drawFlight(elapsedMs, image, lines, fill, maxTravel) {
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
   // Nose tilts up as the climb steepens; tiny tilt with the wave.
-  image.style.transform = `translate(${-TAIL_X * 100}%, ${-TAIL_Y * 100}%) rotate(${-10 * lift + 2 * dip}deg)`;
+  image.style.transform = `translate(${-TAIL_X * 100}%, ${-TAIL_Y * 100}%) rotate(${dip}deg)`;
 }
 
 function flyAway(image, finish) {
