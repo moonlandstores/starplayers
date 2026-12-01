@@ -48,9 +48,9 @@ function flightColorBand(multiplier) {
   return multiplier >= 2 ? 1 : 0;
 }
 
-function desktopRayPath(seconds) {
+function desktopRayPath(seconds, speedFactor = 1) {
   const step = Math.PI / 10;
-  const offset = (seconds * Math.PI) / 15;
+  const offset = seconds * (Math.PI / 15) * speedFactor;
   const edge = (angle) => {
     const x = 86 + 1000 * Math.cos(angle);
     const y = 357 + 1000 * Math.sin(angle);
@@ -64,39 +64,53 @@ function desktopRayPath(seconds) {
   return wedges.join(' ');
 }
 
-const takeoffSamples = [0, 0.205, 0.41, 0.585, 0.73, 0.845, 0.925, 0.98, 1];
-function takeoffProgress(seconds) {
-  if (seconds >= 8) return 1;
-  const t = Math.max(0, seconds);
-  const i = Math.floor(t);
-  const u = t - i;
-  const samples = takeoffSamples;
-  const left = samples[i];
-  const right = samples[i + 1];
-  const fromSlope = i === 0 ? samples[1] : (right - samples[i - 1]) / 2;
-  const toSlope = i === 7 ? 0 : (samples[i + 2] - left) / 2;
-  return (
-    left +
-    (right - left) * u * u * (3 - 2 * u) +
-    fromSlope * u * (1 - u) ** 2 -
-    toSlope * u * u * (1 - u)
-  );
+function smoothStep(u) {
+  const x = Math.min(1, Math.max(0, u));
+  return x * x * (3 - 2 * x);
 }
 
-function drawFlight(seconds, image, lines, fill, maxTravel) {
-  const t = Math.max(0, seconds);
-  const progress = takeoffProgress(t);
-  const cruiseAngle = (Math.max(0, t - 8) * Math.PI) / 4;
-  const dip = (1 - Math.cos(cruiseAngle)) / 2;
-  const dx = maxTravel * (progress + 0.075 * dip);
+// Multiplier-driven wave:
+// 1x -> 2x rises up, 2x -> 3x dips down, 3x -> 4x rises up, continuing every 1x step
+// with increasing horizontal speed as the multiplier climbs.
+function computeFlightPose(multiplier, maxTravel) {
+  const m = Math.max(1, Number(multiplier) || 1);
+  const speedBoost = 1 + 0.08 * Math.min(12, Math.max(0, m - 1));
+
+  if (m <= 1) {
+    return { x: 86, y: 348, dx: 0, pitch: 0, speedBoost };
+  }
+
+  const bandStart = Math.floor(m);
+  const bandFrac = smoothStep(m - bandStart);
+  // Odd bandStart (1->2, 3->4, 5->6...) climbs UP; even bandStart (2->3, 4->5...) dips DOWN.
+  const climbing = bandStart % 2 === 1;
+
+  // Base altitude steps up with each band, with a crisp wave excursion inside each 1x band.
+  const baseClimb = Math.min(1, (bandStart - 1) / 8);
+  const waveOffset = climbing ? bandFrac * 0.42 : (1 - bandFrac) * 0.42;
+  const alt = Math.min(1.18, 0.22 + 0.56 * baseClimb + waveOffset);
+
+  // Horizontal travel accelerates smoothly as multiplier and speedBoost increase.
+  const spanProgress = Math.min(1, ((m - 1) / 7) * (0.78 + 0.22 * Math.min(1.6, speedBoost)));
+  const dx = maxTravel * spanProgress;
   const x = 86 + dx;
-  const y = 357 - 273 * progress + 96 * dip;
-  const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
+  const y = 348 - 225 * alt;
+
+  const slopeSign = climbing ? 1 : -1;
+  const rawPitch = slopeSign * (10 + 7 * Math.sin(Math.PI * bandFrac)) * Math.min(1.35, speedBoost);
+  const pitch = Math.max(-20, Math.min(18, -rawPitch));
+
+  return { x, y, dx, pitch, speedBoost };
+}
+
+function drawFlight(multiplier, image, lines, fill, maxTravel) {
+  const { x, y, dx, pitch } = computeFlightPose(multiplier, maxTravel);
+  const path = `M86 348 Q${86 + dx * 0.5} ${348 - (348 - y) * 0.45} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
   image.style.left = `${x / 9}%`;
   image.style.top = `${y / 4.1}%`;
-  image.style.transform = `translate(-24%, -56%) rotate(${-6 * progress + 5 * dip}deg)`;
+  image.style.transform = `translate(-24%, -56%) rotate(${pitch}deg)`;
 }
 
 function flyAway(image, finish) {
@@ -119,17 +133,12 @@ function flyAway(image, finish) {
 
 const bladeMask = 'M128 8H146V31H131L128 25Z M133 42H146V66H133Z';
 
-function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
+function FlightArtwork({ flying, crashed, phaseStarted, multiplier, crashPoint, clockRef }) {
   const plane = useRef(null);
   const wasFlying = useRef(false);
   const [departed, setDeparted] = useState(false);
   const trail = useRef(null);
   const fill = useRef(null);
-  const latestTime = useRef(serverNow);
-
-  useLayoutEffect(() => {
-    latestTime.current = serverNow;
-  }, [serverNow]);
 
   useLayoutEffect(() => {
     const image = plane.current;
@@ -140,35 +149,38 @@ function FlightArtwork({ flying, crashed, startedAt, serverNow }) {
     }
     const lines = trail.current.children;
     const area = fill.current;
-    let travel;
+    let travel = 0;
     const measure = () => {
+      if (!image || !image.parentElement) return;
       const width = image.parentElement.clientWidth || 1;
       const nose = (900 * image.offsetWidth * 0.76) / width;
       travel = Math.max(0, Math.min(667, (900 - 86 - nose - 12) / 1.075));
     };
     measure();
-    const draw = (seconds) => drawFlight(seconds, image, lines, area, travel);
+    const round = { phase: flying ? 'flying' : 'waiting', phaseStarted, multiplier, crashPoint };
+    const drawAtNow = () => {
+      const m = flying ? liveMultiplier(round, readClock(clockRef)) : 1;
+      drawFlight(m, image, lines, area, travel);
+    };
     wasFlying.current = flying;
     image.style.visibility = 'visible';
     if (!flying) {
-      draw(0);
+      drawFlight(1, image, lines, area, travel);
       return;
     }
-    const offset = Math.max(0, (latestTime.current - startedAt) / 1000) || 0;
-    const origin = performance.now();
     let frame;
-    function animate(now) {
-      draw(offset + Math.max(0, now - origin) / 1000);
+    function animate() {
+      drawAtNow();
       frame = requestAnimationFrame(animate);
     }
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(image.parentElement);
-    animate(origin);
+    animate();
     return () => {
       observer?.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [flying, crashed, startedAt]);
+  }, [flying, crashed, phaseStarted, multiplier, crashPoint, clockRef]);
 
   return (
     <>
@@ -310,6 +322,7 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
   const waitFraction = waitDuration > 0 ? Math.min(1, Math.max(0, (timeLeft * 1000) / waitDuration)) : 0;
   const elapsed = flying ? Math.max(0, (syncedNow - (state.phaseStarted || syncedNow)) / 1000) : 0;
   const currentMult = flying ? liveMultiplier(state, syncedNow) : state.multiplier;
+  const speedFactor = 1 + 0.08 * Math.min(12, Math.max(0, currentMult - 1));
 
   return (
     <section className={`av-arena ${flying ? 'av-arena-flying' : ''}`} aria-label="Live animated flight chart">
@@ -335,7 +348,7 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
           {desktop && flying && (
             <g className="av-takeoff-reveal" aria-hidden="true">
               <rect width="900" height="410" fill="#080e14" />
-              <path d={desktopRayPath(elapsed)} fill="#142029" />
+              <path d={desktopRayPath(elapsed, speedFactor)} fill="#142029" />
             </g>
           )}
           {flightColors.map((color, index) => (
@@ -363,8 +376,10 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
           key={state.roundId}
           flying={flying}
           crashed={crashed}
-          startedAt={state.phaseStarted}
-          serverNow={syncedNow}
+          phaseStarted={state.phaseStarted}
+          multiplier={state.multiplier}
+          crashPoint={state.crashPoint}
+          clockRef={clockRef}
         />
         {state.phase === 'waiting' && (
           <div className="av-center-state av-ready">
@@ -886,19 +901,19 @@ export default function AviatorGame({
   const [cashReady, setCashReady] = useState(null);
   const [busy, setBusy] = useState([]);
   const pending = useRef(new Set());
-  const request = useRef(0);
+  const requestSeq = useRef(0);
   const attempt = useRef(new Map());
 
   async function syncCash() {
-    const seq = ++request.current;
+    const seq = ++requestSeq.current;
     try {
       const data = await readCashState();
-      if (seq !== request.current) return;
+      if (seq !== requestSeq.current) return;
       dispatch({ type: 'SYNC_SERVER', round: data.round });
       dispatch({ type: 'CASH_ACCOUNT', snapshot: data });
       setCashReady(data.round.roundId);
     } catch {
-      if (seq === request.current) setCashReady(null);
+      if (seq === requestSeq.current) setCashReady(null);
     }
   }
 
@@ -914,7 +929,7 @@ export default function AviatorGame({
     window.addEventListener('focus', syncCash);
     return () => {
       alive = false;
-      request.current++;
+      requestSeq.current++;
       clearTimeout(timer);
       window.removeEventListener('focus', syncCash);
     };
@@ -978,7 +993,7 @@ export default function AviatorGame({
       <div className="av-app">
         <header className="av-header">
           <div className="av-brand">
-            <img src={logoUrl} alt="StarPlayers" />
+            <img src={logoUrl} alt="Aviator" />
           </div>
           <div className="av-header-right">
             <div className="av-demo-balance">
