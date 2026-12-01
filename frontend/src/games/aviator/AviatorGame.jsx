@@ -55,20 +55,29 @@ function desktopRayPath(seconds) {
 }
 
 // The trail and the airplane share a clock and a single quadratic arc.
+const takeoffSamples = [0, .205, .41, .585, .73, .845, .925, .98, 1];
+function takeoffProgress(seconds) {
+  if (seconds >= 8) return 1;
+  const t = Math.max(0, seconds);
+  const i = Math.floor(t), u = t - i;
+  const samples = takeoffSamples;
+  const left = samples[i], right = samples[i + 1];
+  const fromSlope = i === 0 ? samples[1] : (right - samples[i - 1]) / 2;
+  const toSlope = i === 7 ? 0 : (samples[i + 2] - left) / 2;
+  return left + (right - left) * u * u * (3 - 2 * u)
+    + fromSlope * u * (1 - u) ** 2 - toSlope * u * u * (1 - u);
+}
+
 function drawFlight(seconds, image, lines, fill, maxTravel) {
   const t = Math.max(0, seconds);
-  const riseSeconds = 2;
-  const fallSeconds = 3;
-  const ease = u => (1 - Math.cos(Math.PI * u)) / 2;
-  const progress = ease(Math.min(1, t / riseSeconds));
-  const phase = Math.max(0, t - riseSeconds) % (fallSeconds + riseSeconds);
-  const dip = phase <= fallSeconds
-    ? ease(phase / fallSeconds)
-    : 1 - ease((phase - fallSeconds) / riseSeconds);
-  const extraLift = ease(Math.min(1, Math.max(0, (t - 5) / riseSeconds)));
-  const dx = maxTravel * (0.96 * progress + 0.04 * extraLift + 0.075 * dip);
+  // Normalized displacement from the reference takeoff, sampled once a second.
+  // Hermite interpolation keeps velocity continuous between samples.
+  const progress = takeoffProgress(t);
+  const cruiseAngle = Math.max(0, t - 8) * Math.PI / 4;
+  const dip = (1 - Math.cos(cruiseAngle)) / 2;
+  const dx = maxTravel * (progress + 0.075 * dip);
   const x = 86 + dx;
-  const y = 357 - 250 * progress ** 1.46 + 84 * dip - 23 * extraLift;
+  const y = 357 - 273 * progress + 96 * dip;
   const path = `M86 357 Q${86 + dx * 0.48} ${357 - 12 * progress} ${x} ${y}`;
   for (const line of lines) line.setAttribute('d', path);
   fill.setAttribute('d', `${path} L${x} 357 Z`);
