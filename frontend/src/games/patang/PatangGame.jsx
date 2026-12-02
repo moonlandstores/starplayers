@@ -30,15 +30,13 @@ function Panel({ index, s, online, submit, modal }) {
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    const quote100 = active ? Math.round(live * 100) : undefined;
-    setPending({quoteAmount:active ? Math.round(current.amount * quote100) / 100 : null, kind, amount:Number(amount), queued:!waiting});
+    setPending({kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
       kind,
       panel: index + 1,
       round: id,
       ticket: bet?.ticket,
-      quote100,
       minimum: null,
       amount: Number(amount),
       target: tab === "Auto" && enabled ? Number(target) : null,
@@ -175,7 +173,7 @@ function Panel({ index, s, online, submit, modal }) {
           <strong>{label}</strong>
           <small>
             {units(
-              pending?.kind === "cash" ? pending.quoteAmount : active
+              active
                 ? Math.round(current.amount * live * 100) / 100
                 : bet?.amount || Number(amount),
             )}
@@ -263,7 +261,7 @@ function Proofs({ s, seen }) {
       {r ? (
         <>
           <label>
-            Pichli 30 udaanein
+            Pichli 40 udaanein
             <select
               value={String(r.id)}
               onChange={(e) => {
@@ -363,7 +361,7 @@ function Board({ s }) {
                   >
                     {r.name.slice(0, 2).toUpperCase()}
                   </i>
-                  {r.mine ? r.name + " (aap)" : r.name}
+                  {r.mine ? "Aap" : r.name}
                 </>
               )}
             </span>
@@ -398,7 +396,7 @@ export default function PatangGame({ onExit }) {
   const [cachedRounds] = useState(() => {
     try {
       const rows = JSON.parse(localStorage.getItem("patang-public-history") || "[]");
-      return Array.isArray(rows) ? rows.slice(0,30).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
+      return Array.isArray(rows) ? rows.slice(0,40).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
     } catch { return []; }
   });
   const savedRound = useRef(null);
@@ -435,7 +433,7 @@ export default function PatangGame({ onExit }) {
       if (newest != null && newest !== savedRound.current) {
         savedRound.current = newest;
         try {
-          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,30).map(({id,x}) => ({id,x}))));
+          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,40).map(({id,x}) => ({id,x}))));
         } catch { /* Storage can be unavailable in private browsing. */ }
       }
       latest.current = v;
@@ -527,8 +525,6 @@ export default function PatangGame({ onExit }) {
     const visibility = () => {audio.sync();if(!document.hidden)refresh();};
     document.addEventListener("visibilitychange",visibility);
     window.addEventListener("pointerdown",audio.unlock);
-    window.addEventListener("touchend",audio.unlock);
-    window.addEventListener("click",audio.unlock);
     window.addEventListener("keydown",audio.unlock);
     const off = () => {
       net(false);
@@ -551,8 +547,6 @@ export default function PatangGame({ onExit }) {
       clearInterval(breeze);
       document.removeEventListener("visibilitychange",visibility);
       window.removeEventListener("pointerdown",audio.unlock);
-      window.removeEventListener("touchend",audio.unlock);
-      window.removeEventListener("click",audio.unlock);
       window.removeEventListener("keydown",audio.unlock);
       audio.close();
     };
@@ -623,7 +617,7 @@ export default function PatangGame({ onExit }) {
           >
             ⓘ
           </button>
-          <button aria-pressed={sound} aria-label={sound ? "Sound on" : "Sound off"} onClick={soundToggle}>
+          <button className="pu-wide" aria-label="Sound" onClick={soundToggle}>
             {sound ? "♫" : "♩"}
           </button>
           <button aria-label="Game menu" onClick={() => open("menu")}>
