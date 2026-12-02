@@ -96,7 +96,7 @@ function createEngine(
     });
     initialized = true;
   }
-  async function action(id, cmd, compact = false) {
+  async function action(id, cmd, compact = false, session = null, sessionDoc = null) {
     if (
       ![1, 2].includes(cmd.panel) ||
       !Number.isSafeInteger(cmd.round) ||
@@ -139,6 +139,7 @@ function createEngine(
           walletPath(id),
           cmd.kind === "bet" ? "settings/practice" : null,
           compact && cmd.kind === "bet" ? null : personal(id),
+          sessionDoc,
           ...(cash && /^[a-f0-9-]{36}$/i.test(cmd.kind === "bet" ? cmd.key : cmd.ticket)
             ? [walletPath(id) + "/bets/patang:" + (cmd.kind === "bet" ? cmd.key : cmd.ticket)] : []),
       ];
@@ -159,6 +160,14 @@ function createEngine(
           cmd.minimum,
         ]),
       );
+      // The player read in this transaction also validates the HTTP session.
+      if (sessionDoc) {
+        session = reads.get(sessionDoc);
+        if (!session || session.id !== id) fail(401, "Session expired");
+      }
+      if (session && (!user || !user.password || user.suspended || user.archived ||
+          user.version !== session.version || session.expires <= clock()))
+        fail(401, "Session expired");
       if (prior) {
         if (prior.signature !== signature) fail(409, "Action ID already used");
         return { message: prior.message, snapshot: snapshot(id, s, valueOf(wallet), ledger?.rows, compact && cmd.kind === "bet") };
@@ -334,7 +343,7 @@ function createEngine(
           Object.values(v.live.bets).some((b) => b.status === "open")
         )
           return;
-        v.history = [proof(v.live), ...v.history].slice(0, 100);
+        v.history = [proof(v.live), ...v.history].slice(0, 40);
         v.live = v.next;
         v.next = makeRound(v.live.id + 1);
         v.start = clock() + WAIT;
@@ -377,7 +386,7 @@ function createEngine(
       crash: p === "cut" ? s.live.x : null,
       history: (p === "cut" ? [proof(s.live), ...s.history] : s.history).slice(
         0,
-        100,
+        40,
       ),
       coins,
       revision: s.revision || 0,
@@ -405,12 +414,12 @@ function createEngine(
     ].filter((x) => x > now);
     return {
       key: s.live.id + "-" + p + "-" + (s.revision || 0),
-      delay: Math.min(5000, ...next.map((x) => x - now)),
+      delay: next.length ? Math.min(...next) - now : 20,
     };
   }
   return { action, tick, view, schedule, snapshot };
 }
-function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
+function install({ app, store, wrap, auth, patangActionSession = auth, rate, local, cashEnabled }) {
   const engine = createEngine(store, local, Date.now, round, cashEnabled);
   let bindStream = () => false;
   app.get(
@@ -419,33 +428,69 @@ function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
     rate(300, 60000),
     wrap(async (req, res) => {
       const stream = bindStream(req);
-      res.json({...await engine.view(req.player.id), stream});
+      res.json({...await engine.view(req.player.id), stream, socketActions:stream});
     }),
   );
   let wake = () => {};
+  let mirror = () => {};
   app.post(
     "/api/patang",
-    wrap(auth),
+    wrap(patangActionSession),
     rate(120, 60000),
     wrap(async (req, res) => {
-      const receipt = await engine.action(req.player.id, req.body || {}, req.body?.fast === true);
-      wake();
+      const receipt = await engine.action(req.player.id, req.body || {}, req.body?.fast === true, req.patangSession);
       res.json(receipt);
+      mirror(req.player.id, receipt.snapshot);
+      wake();
     }),
   );
   app.locals.startPatang = (io) => {
     // An authenticated HTTP snapshot leases the matching browser socket.
     // Wire events carry table data and a hand digest, never tickets or balances.
     const watchers = new Map();
+    const limits = new Map();
+    mirror = (id, frame, sender) => {
+      for (const watcher of watchers.values()) {
+        if (watcher.id !== id || watcher.socket === sender || watcher.expires <= Date.now()) continue;
+        Promise.all([store.get(watcher.sessionDoc),store.get("players/" + id)])
+          .then(([session, player]) => {
+            if (watchers.get(watcher.socket.id) === watcher && session?.id === id &&
+                session.expires > Date.now() && player?.password && !player.archived &&
+                !player.suspended && session.version === player.version)
+              watcher.socket.emit("patang:account", frame);
+          }).catch(err => console.error("Patang device sync:", err.message));
+      }
+    };
     bindStream = req => {
       const socket = io.sockets.sockets.get(req.query.socket);
       if (!socket || !req.sessionToken) return false;
       const cookies = (socket.handshake.headers.cookie || "").split(";").map(v => v.trim());
       if (!cookies.includes("starplayers_session=" + req.sessionToken)) return false;
-      watchers.set(socket.id, {socket, id:req.player.id, expires:Date.now()+45000});
+      watchers.set(socket.id, {socket, id:req.player.id, sessionDoc:"sessions/"+hash(req.sessionToken), expires:Date.now()+45000});
       return true;
     };
     io.on("connection", socket => {
+      socket.on("patang:action", async (cmd, reply) => {
+        if (typeof reply !== "function") return;
+        const viewer = watchers.get(socket.id);
+        if (!viewer || viewer.expires <= Date.now()) return reply({fallback:true});
+        const now = Date.now();
+        let quota = limits.get(viewer.id);
+        if (!quota || quota.until <= now) {
+          for (const [id, item] of limits) if (item.until <= now) limits.delete(id);
+          quota = {count:0, until:now + 60000};
+          limits.set(viewer.id, quota);
+        }
+        if (++quota.count > 120) return reply({status:429, message:"Thodi der baad try karein"});
+        try {
+          const receipt = await engine.action(viewer.id, cmd || {}, true, null, viewer.sessionDoc);
+          reply(receipt);
+          mirror(viewer.id, receipt.snapshot, socket);
+          wake();
+        } catch (e) {
+          reply({status:e.status || 500, message:e.status ? e.message : "Server request failed"});
+        }
+      });
       socket.on("patang:watch", () => socket.join("patang-legacy"));
       socket.on("patang:leave", () => { watchers.delete(socket.id);socket.leave("patang-legacy"); });
       socket.once("disconnect", () => watchers.delete(socket.id));

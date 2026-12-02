@@ -431,11 +431,15 @@ function createApp({
       ?.slice(cookieName.length + 1) || '';
   }
 
-  async function auth(req, res, next) {
+  async function readSession(req) {
     const token = cookie(req);
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw fail(401, 'Login required');
     const session = await store.get(sessionPath(token));
     if (!session || session.expires <= now()) throw fail(401, 'Session expired');
+    return {token, session};
+  }
+  async function auth(req, res, next) {
+    const {token, session} = await readSession(req);
     const u = await store.get(userPath(session.id));
     if (!u || u.version !== session.version || !u.password || u.suspended || u.archived) {
       throw fail(401, 'Session expired');
@@ -723,7 +727,13 @@ function createApp({
   });
 
   require('./access-pass').accessRoutes({ app, store, wrap, auth, rate, local: true });
-  require('./patang').install({app, store, wrap, auth, rate, cashEnabled, local:isLocalOrigin});
+  async function patangActionSession(req, res, next) {
+    const {session} = await readSession(req);
+    req.player = {id:session.id};
+    req.patangSession = session;
+    next();
+  }
+  require('./patang').install({app, store, wrap, auth, patangActionSession, rate, cashEnabled, local:isLocalOrigin});
   require('./game-wallet').gameWalletRoutes({ app, store, wrap, auth, rate, enabled: isLocalOrigin });
   require('./banner-settings').bannerRoutes({ app, store, wrap, adminAuth, rate, isAdmin });
   require('./game-fees').feeRoutes({ app, store, wrap, auth, adminAuth, rate, isAdmin, isSuperAdmin, enabled: true });

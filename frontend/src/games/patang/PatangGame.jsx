@@ -88,7 +88,7 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-  const label = pending ? ({cash:"Cash Out",cancel:"Cancel",bet:pending.queued?"Agli udaan":"Patang Udao"}[pending.kind]) : active
+  const label = pending ? ({cash:"Cash out bheja",cancel:"Cancel bheja",bet:"Bet bheji"}[pending.kind]) : active
     ? "Cash Out"
     : bet
       ? "Cancel"
@@ -100,7 +100,7 @@ function Panel({ index, s, online, submit, modal }) {
       <header>
         <b>
           PATANG {index + 1}
-          {pending ? " · BHEJ RAHE HAIN" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+          {pending ? " · CONFIRMATION BAAKI" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
@@ -167,7 +167,7 @@ function Panel({ index, s, online, submit, modal }) {
           ref={button}
           className="pu-action"
           disabled={!!pending || !online}
-          style={pending ? {opacity:1, transform:"scale(.98)"} : undefined}
+          style={pending ? {opacity:1, cursor:"default"} : undefined}
           onClick={() => act()}
         >
           <strong>{label}</strong>
@@ -261,7 +261,7 @@ function Proofs({ s, seen }) {
       {r ? (
         <>
           <label>
-            Pichli 100 udaanein
+            Pichli 40 udaanein
             <select
               value={String(r.id)}
               onChange={(e) => {
@@ -393,6 +393,14 @@ function Board({ s }) {
 }
 export default function PatangGame({ onExit }) {
   const [audio] = useState(createPatangAudio);
+  const [cachedRounds] = useState(() => {
+    try {
+      const rows = JSON.parse(localStorage.getItem("patang-public-history") || "[]");
+      return Array.isArray(rows) ? rows.slice(0,40).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
+    } catch { return []; }
+  });
+  const savedRound = useRef(null);
+
   const [s, set] = useState(null),
     [online, net] = useState(false),
     [toast, say] = useState(""),
@@ -411,6 +419,7 @@ export default function PatangGame({ onExit }) {
     timer.current = setTimeout(() => say(""), 3500);
   }, []);
   const latest = useRef(null);
+  const fastSocket = useRef(false);
   const reading = useRef(null), subscribed = useRef(false), actions = useRef(0);
   const lastRead = useRef(0);
   const accept = useCallback((v,n,t) => {
@@ -420,6 +429,13 @@ export default function PatangGame({ onExit }) {
           ((v.revision ?? 0) === (prev.revision ?? 0) &&
           (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return false;
       if (!v.personal) v.personal = prev?.personal || [];
+      const newest = v.history?.[0]?.id;
+      if (newest != null && newest !== savedRound.current) {
+        savedRound.current = newest;
+        try {
+          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,40).map(({id,x}) => ({id,x}))));
+        } catch { /* Storage can be unavailable in private browsing. */ }
+      }
       latest.current = v;
       applied.current = n;
       v.anchor = (performance.now() + t) / 2;
@@ -442,6 +458,7 @@ export default function PatangGame({ onExit }) {
         const v = await api("/patang" + (socketId ? "?socket="+encodeURIComponent(socketId) : ""));
         if (!mounted.current) return;
         if (socketId === (socket?.id || "")) {
+          fastSocket.current = v.socketActions === true;
           subscribed.current = !!socketId && v.stream === true;
           lastRead.current = performance.now();
         }
@@ -461,6 +478,10 @@ export default function PatangGame({ onExit }) {
     const socket = connectSocket();
     const watch = () => { subscribed.current=false;refresh(); };
     const disconnected = () => { subscribed.current=false;lastRead.current=0; };
+    const account = frame => {
+      if (mounted.current) accept(frame, ++seq.current, performance.now());
+    };
+    socket.on("patang:account", account);
     const table = frame => {
       if (document.hidden || !mounted.current) return;
       const prev=latest.current;
@@ -500,6 +521,7 @@ export default function PatangGame({ onExit }) {
       applied.current = ++seq.current;
       clearInterval(t);
       clearTimeout(timer.current);
+      socket.off("patang:account", account);
       socket.off("connect", watch);
       socket.off("disconnect",disconnected);socket.off("patang:table",table);
       socket.emit("patang:leave");
@@ -527,7 +549,14 @@ export default function PatangGame({ onExit }) {
       let res;
       let sent = performance.now();
       try {
-        res = await api("/patang", body);
+        const socket = connectSocket();
+        if (fastSocket.current && subscribed.current && socket.connected) {
+          const ack = await new Promise(resolve =>
+            socket.timeout(1500).emit("patang:action", body, (err, reply) => resolve(err ? null : reply)));
+          if (ack?.status) throw Object.assign(Error(ack.message), {status:ack.status});
+          if (ack?.snapshot) res = ack;
+        }
+        if (!res) res = await api("/patang", body);
       } catch (e) {
         if (e.status) throw e;
         sent = performance.now();
@@ -536,7 +565,7 @@ export default function PatangGame({ onExit }) {
       notify(res.message);
       audio.play(cmd.kind);
       if (res.snapshot) {
-        if (!accept(res.snapshot, ++seq.current, sent)) void refresh();
+        if (!accept(res.snapshot, ++seq.current, sent) && !latest.current) void refresh();
       }
       else await refresh();
       return true;
@@ -622,7 +651,12 @@ export default function PatangGame({ onExit }) {
           </section>
         </div>
       ) : (
-        <p className="pu-empty">Udaan se jud rahe hain…</p>
+        <section aria-label="Pichli udaanein">
+          {cachedRounds.length > 0 && <div className="pu-history"><div>
+            {cachedRounds.slice(0,30).map(r => <span key={r.id} className={tint(r.x)}>{r.x.toFixed(2)}x</span>)}
+          </div></div>}
+          <p className="pu-empty">Live udaan se jud rahe hain…</p>
+        </section>
       )}
       {toast && (
         <div role="status" className="pu-toast">
