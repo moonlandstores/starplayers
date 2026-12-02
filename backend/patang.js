@@ -96,7 +96,7 @@ function createEngine(
     });
     initialized = true;
   }
-  async function action(id, cmd, compact = false, session = null, sessionDoc = null) {
+  async function action(id, cmd, compact = false, session = null, sessionDoc = null, receivedAt = clock()) {
     if (
       ![1, 2].includes(cmd.panel) ||
       !Number.isSafeInteger(cmd.round) ||
@@ -119,6 +119,8 @@ function createEngine(
         ))
     )
       fail(400, "Amount 1–10,000 aur auto target 1.01–1000 rakhein");
+    if (cmd.quote100 !== undefined && (cmd.kind !== "cash" || !Number.isSafeInteger(cmd.quote100) ||
+        cmd.quote100 < 100 || cmd.quote100 > CAP * 100)) fail(400, "Invalid cash out quote");
     await init();
     return store.tx(async (transaction) => {
       // Wallet helpers read these same records. Share the in-flight reads only
@@ -158,6 +160,7 @@ function createEngine(
           cmd.amount,
           cmd.target,
           cmd.minimum,
+          ...(cmd.quote100 === undefined ? [] : [cmd.quote100]),
         ]),
       );
       // The player read in this transaction also validates the HTTP session.
@@ -179,7 +182,7 @@ function createEngine(
         !(cash ? user.firstCashDeposit : hasAccess(user, local))
       )
         fail(403, "Game unlock karein");
-      const now = clock(),
+      const now = cmd.kind === "cash" ? receivedAt : clock(),
         p = phase(s, now),
         r = [s.live, s.next].find((v) => v.id === cmd.round);
       if (!r) fail(409, "Udaan badal gayi");
@@ -243,7 +246,7 @@ function createEngine(
           if (p !== "flying" || r !== s.live)
             fail(409, "Dor kat gayi ya udaan shuru nahi hui");
           const liveX = curve(now - s.start);
-          const x = b.target && liveX >= b.target ? b.target : liveX;
+          const x = Math.min(liveX, b.target || CAP, (cmd.quote100 ?? CAP * 100) / 100);
           if (cash)
             await settleGameEntry(t, {
               ...entry(id, b.ticket, r.id),
@@ -343,7 +346,7 @@ function createEngine(
           Object.values(v.live.bets).some((b) => b.status === "open")
         )
           return;
-        v.history = [proof(v.live), ...v.history].slice(0, 40);
+        v.history = [proof(v.live), ...v.history].slice(0, 30);
         v.live = v.next;
         v.next = makeRound(v.live.id + 1);
         v.start = clock() + WAIT;
@@ -397,7 +400,7 @@ function createEngine(
       crash: p === "cut" ? s.live.x : null,
       history: (p === "cut" ? [proof(s.live), ...s.history] : s.history).slice(
         0,
-        40,
+        30,
       ),
       coins,
       revision: s.revision || 0,
@@ -446,10 +449,11 @@ function install({ app, store, wrap, auth, patangActionSession = auth, rate, loc
   let mirror = () => {};
   app.post(
     "/api/patang",
+    (req, res, next) => { req.patangArrival = Date.now(); next(); },
     wrap(patangActionSession),
     rate(120, 60000),
     wrap(async (req, res) => {
-      const receipt = await engine.action(req.player.id, req.body || {}, req.body?.fast === true, req.patangSession);
+      const receipt = await engine.action(req.player.id, req.body || {}, req.body?.fast === true, req.patangSession, null, req.patangArrival);
       res.json(receipt);
       mirror(req.player.id, receipt.snapshot);
       wake();
