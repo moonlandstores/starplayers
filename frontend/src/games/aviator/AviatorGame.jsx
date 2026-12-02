@@ -30,11 +30,10 @@ function SoundIcon({ muted = false }) {
 
 const LOBBY_DISPLAY_BASE = 813;
 
-const flightColors = ['#398eb8', '#8450c9', '#2888de', '#e23f59', '#28b879'];
+const flightColors = ['#20699a', '#542597', '#e23f59', '#28b879'];
 function flightColorBand(multiplier) {
-  if (multiplier >= 15) return 4;
-  if (multiplier >= 10) return 3;
-  if (multiplier >= 5) return 2;
+  if (multiplier >= 15) return 3;
+  if (multiplier >= 10) return 2;
   return multiplier >= 2 ? 1 : 0;
 }
 
@@ -278,9 +277,10 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
               <stop offset="1" stopColor="#ff1148" stopOpacity=".06" />
             </linearGradient>
             {flightColors.map((color, index) => (
-              <radialGradient key={color} id={`avFlightTint${index}`} cx="50%" cy="48%" r="55%">
-                <stop offset="0" stopColor={color} stopOpacity=".74" />
-                <stop offset=".45" stopColor={color} stopOpacity=".38" />
+              <radialGradient key={color} id={`avFlightTint${index}`} cx="50%" cy="50%" r="49%">
+                <stop offset="0" stopColor={color} stopOpacity=".90" />
+                <stop offset=".38" stopColor={color} stopOpacity=".48" />
+                <stop offset=".70" stopColor={color} stopOpacity=".15" />
                 <stop offset="1" stopColor={color} stopOpacity="0" />
               </radialGradient>
             ))}
@@ -291,11 +291,13 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
               <path d={desktopRayPath(elapsed)} fill="#0c0c0c" />
             </g>
           )}
-          {flightColors.map((color, index) => (
-            <rect key={color} width="900" height="410" fill={`url(#avFlightTint${index})`}
-              style={{ opacity: flying && index === flightColorBand(state.multiplier) ? 1 : 0,
-                transition: 'opacity 1200ms ease-in-out' }} />
-          ))}
+          <g opacity={flying ? Math.min(1, Math.max(0, elapsed - 0.10) / 0.90) : 0}>
+            {flightColors.map((color, index) => (
+              <rect key={color} width="900" height="410" fill={`url(#avFlightTint${index})`}
+                style={{ opacity: index === flightColorBand(state.multiplier) ? 1 : 0,
+                  transition: 'opacity 650ms ease-in-out' }} />
+            ))}
+          </g>
           <line x1="72" y1="28" x2="72" y2="361" stroke="#315666" strokeWidth="2" opacity=".5" />
           <line x1="72" y1="361" x2="884" y2="361" stroke="#315666" strokeWidth="2" opacity=".55" />
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
