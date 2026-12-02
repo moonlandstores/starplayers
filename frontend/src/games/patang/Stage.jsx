@@ -46,6 +46,21 @@ function Layer({name, className}) {
   return <img src={asset(name)} alt="" draggable={false} className={className}
     style={{background:"transparent", opacity:1, clipPath:"none", transform:"none", pointerEvents:"none", objectFit:"fill"}} />;
 }
+// Coordinates are fractions of the stage. One full wave takes eight seconds.
+function flightPosition(ms) {
+  const firstPeak = 8370;
+  const time = Math.max(0, ms);
+  if (time < firstPeak) {
+    const progress = (1 - Math.cos(Math.PI * time / firstPeak)) / 2;
+    return { x: .25 + .53 * progress, y: .72 - .51 * progress, rising: true };
+  }
+  const phase = (time - firstPeak) * Math.PI / 4000;
+  return { x: .78, y: .21 + .15 * (1 - Math.cos(phase)), rising: Math.sin(phase) < 0 };
+}
+
+function crossingTime(x) {
+  return Math.ceil(x <= 64 ? 8370 * Math.log2(x) : 50220 + 5390 * Math.log2(x / 64) / Math.log2(100 / 64));
+}
 export default function Stage({ snapshot: s, online }) {
   const ref = useRef(),
     current = useRef(),
@@ -59,13 +74,11 @@ export default function Stage({ snapshot: s, online }) {
     let w,
       h,
       frame,
-      last = -1,
-      round = 0,
-      lastPhase = "",
-      crashedAt = 0,
-      lastPos = [0.12, 0.84],
-      fallFrom = lastPos;
-    const sprites = {body:loadSprite(MAIN_KITE), tail:loadSprite("poonch"), line:loadSprite("dor"), spark:loadSprite("chamak")};
+      last = -1;
+    const sprites = {
+      body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"), line: loadSprite("dor"),
+      spark: loadSprite("chamak"), pull: loadSprite("flyer-pull"), cut: loadSprite("flyer-cut")
+    };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function resize() {
       const box = c.getBoundingClientRect();
@@ -88,44 +101,45 @@ export default function Stage({ snapshot: s, online }) {
         p = v.phase,
         x = v.crash ?? multiplier(ms),
         sec = t / 1000;
-      if (v.id !== round) {
-        round = v.id;
-        lastPos = [0.12, 0.84];
-      }
-      if (p === "cut" && lastPhase !== "cut") {
-        crashedAt = t;
-        fallFrom = lastPos;
-      }
-      lastPhase = p;
-      const f = 1 - Math.exp(-Math.max(0, ms) / 5900);
-      let px = 0.12 + 0.67 * f,
-        py = 0.84 - 0.65 * f;
-      if (!reduced) {
-        py += 0.014 * Math.sin(sec * 2.2) * f;
-        px += 0.011 * Math.sin(sec * 1.5) * f;
-      }
-      if (p === "waiting") {
-        px = 0.12;
-        py = 0.84 - (ms > -1000 ? 0.023 * Math.abs(Math.sin(ms / 150)) : 0);
-      }
-      if (p === "cut") {
-        const fall = Math.min(1, (t - crashedAt) / 1250);
-        px = fallFrom[0] + 0.085 * fall;
-        py = fallFrom[1] + fall * fall * 0.95;
-      }
-      lastPos = [px, py];
+      const cut = p === "cut";
+      const flightMs = cut ? crossingTime(x) : Math.max(0, ms);
+      const flight = flightPosition(flightMs);
+      const sinceCut = cut ? Math.max(0, ms - flightMs) : 0;
+      const fall = Math.min(1.5, sinceCut / 1250);
+      const px = flight.x + .075 * fall;
+      let py = flight.y + .95 * fall * fall;
+      if (p === "waiting" && !reduced && ms > -1000 && ms < 0)
+        py -= .018 * Math.sin(Math.PI * (1 + ms / 1000)) ** 2;
+
       g.clearRect(0, 0, w, h);
-      const size = Math.min(w * 0.145, h * 0.18),
-        sx = px * w,
-        sy = py * h;
-      if (p !== "cut" || t - crashedAt < 450) {
-        g.globalAlpha =
-          p === "cut" ? Math.max(0, 1 - (t - crashedAt) / 450) : 0.92;
-        const anchorX = w * .105, anchorY = h * .866;
-        if (ready(sprites.line) && sy < anchorY && sx > anchorX) {
-          g.drawImage(sprites.line, anchorX, sy, sx - anchorX, anchorY - sy);
-        }
+      const size = Math.min(w * .145, h * .18), sx = px * w, sy = py * h;
+      const actor = cut ? sprites.cut : sprites.pull;
+      const height = Math.min(82, h * .18, w * .15);
+      const feetX = .162 * w, feetY = .865 * h;
+      // A smooth pull and release about planted feet on each rising stretch.
+      const startOfRise = flightMs < 8370 ? 0 : 12370 + 8000 * Math.floor((flightMs - 12370) / 8000);
+      const riseMs = Math.max(0, flightMs - startOfRise);
+      const riseDuration = flightMs < 8370 ? 8370 : 4000;
+      const envelope = Math.min(1, riseMs / 280, Math.max(0, riseDuration - riseMs) / 280);
+      const lean = p === "flying" && flight.rising && !reduced
+        ? .15 * Math.sin(2 * Math.PI * riseMs / 900) * envelope : 0;
+      const pullWidth = height * (ready(sprites.pull) ? sprites.pull.naturalWidth / sprites.pull.naturalHeight : .72);
+      const gripX = pullWidth * .42, gripY = -height * .65;
+      const anchorX = feetX + gripX * Math.cos(lean) - gripY * Math.sin(lean);
+      const anchorY = feetY + gripX * Math.sin(lean) + gripY * Math.cos(lean);
+      if (ready(sprites.line) && (!cut || sinceCut < 420)) {
+        const endX = flight.x * w, endY = cut ? flight.y * h : sy;
+        g.globalAlpha = cut ? 1 - sinceCut / 420 : 1;
+        g.drawImage(sprites.line, anchorX, endY, endX - anchorX, anchorY - endY);
         g.globalAlpha = 1;
+      }
+      if (ready(actor)) {
+        const width = height * actor.naturalWidth / actor.naturalHeight;
+        g.save();
+        g.translate(feetX, feetY);
+        g.rotate(lean);
+        g.drawImage(actor, -width * .54, -height, width, height);
+        g.restore();
       }
       kite(
         g, sprites,
@@ -134,7 +148,7 @@ export default function Stage({ snapshot: s, online }) {
         size,
         0.12 +
           0.09 * Math.sin(sec * 2) +
-          (p === "cut" ? (t - crashedAt) / 260 : 0),
+          (cut ? sinceCut / 260 : 0),
         sec * 4,
       );
       if (p === "flying" && !reduced) {
