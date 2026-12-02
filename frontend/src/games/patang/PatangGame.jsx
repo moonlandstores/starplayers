@@ -8,7 +8,6 @@ import { createPatangAudio } from "./patangAudio";
 const fmt = (n) =>
   Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const tint = (x) => (x >= 10 ? "pink" : x >= 2 ? "gold" : "blue");
-
 function Panel({ index, s, online, submit, modal }) {
   const [amount, setAmount] = useState("100"),
     [tab, setTab] = useState("Bet"),
@@ -16,7 +15,6 @@ function Panel({ index, s, online, submit, modal }) {
   const [enabled, enable] = useState(false),
     [auto, setAuto] = useState(false);
   const [pending, setPending] = useState(null),
-    [exited, setExited] = useState(false),
     [live, setLive] = useState(1);
   const last = useRef(0),
     lock = useRef(false),
@@ -25,50 +23,29 @@ function Panel({ index, s, online, submit, modal }) {
     queued = s.queued[index],
     flying = s.phase === "flying",
     waiting = s.phase === "waiting";
-  const active = current?.status === "open" && flying && !exited;
+  const active = current?.status === "open" && flying;
   const bet = active ? current : queued || (waiting ? current : null);
   const kind = active ? "cash" : bet ? "cancel" : "bet";
   const units = (n) => (s.unit === "₹" ? "₹" + fmt(n) : fmt(n) + " coins");
-
-  useEffect(() => {
-    setExited(false);
-  }, [s.id, s.phase]);
-
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    const isCash = kind === "cash";
-    const quote100 = active ? Math.round(live * 100) : undefined;
-    if (isCash) {
-      setExited(true);
-    } else {
-      setPending({
-        quoteAmount: active ? Math.round(current.amount * quote100) / 100 : null,
-        kind,
-        amount: Number(amount),
-        queued: !waiting,
-      });
-    }
+    setPending({kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
       kind,
       panel: index + 1,
       round: id,
       ticket: bet?.ticket,
-      quote100,
       minimum: null,
       amount: Number(amount),
       target: tab === "Auto" && enabled ? Number(target) : null,
     });
-    if (!ok) {
-      if (isCash) setExited(false);
-      if (automatic) setAuto(false);
-    }
+    if (automatic && !ok) setAuto(false);
     lock.current = false;
     setPending(null);
     return ok;
   }
-
   useEffect(() => {
     if (
       !auto ||
@@ -79,14 +56,15 @@ function Panel({ index, s, online, submit, modal }) {
       lock.current
     )
       return;
-    if (s.coins < Number(amount)) {
+    if (
+      s.coins < Number(amount)
+    ) {
       setAuto(false);
       return;
     }
     last.current = s.id;
     act(true);
   }, [s, auto, online]);
-
   useEffect(() => {
     if (!active) return;
     const tick = () => setLive(multiplier(elapsed(s)));
@@ -94,7 +72,6 @@ function Panel({ index, s, online, submit, modal }) {
     const t = setInterval(tick, 90);
     return () => clearInterval(t);
   }, [s, active]);
-
   useEffect(() => {
     const key = (e) => {
       if (
@@ -111,44 +88,23 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-
-  const label = exited
-    ? "Exit ho gaya"
-    : pending
-      ? { cash: "Cash out bheja", cancel: "Cancel bheja", bet: "Bet bheji" }[pending.kind]
-      : active
-        ? "Cash Out"
-        : bet
-          ? "Cancel"
-          : waiting
-            ? "Patang Udao"
-            : "Agli udaan";
-
+  const label = pending ? ({cash:"Cash out bheja",cancel:"Cancel bheja",bet:"Bet bheji"}[pending.kind]) : active
+    ? "Cash Out"
+    : bet
+      ? "Cancel"
+      : waiting
+        ? "Patang Udao"
+        : "Agli udaan";
   return (
     <article aria-busy={!!pending} className={"pu-panel " + (active ? "active" : "")}>
       <header>
         <b>
           PATANG {index + 1}
-          {exited
-            ? " · EXITED"
-            : pending
-              ? " · CONFIRMATION BAAKI"
-              : active
-                ? " · HAWA MEIN"
-                : queued
-                  ? " · QUEUED"
-                  : ""}
+          {pending ? " · CONFIRMATION BAAKI" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
-            <button
-              key={v}
-              aria-pressed={tab === v}
-              onClick={() => {
-                setTab(v);
-                if (v === "Bet") setAuto(false);
-              }}
-            >
+            <button key={v} aria-pressed={tab === v} onClick={() => { setTab(v); if (v === "Bet") setAuto(false); }}>
               {v}
             </button>
           ))}
@@ -156,10 +112,10 @@ function Panel({ index, s, online, submit, modal }) {
       </header>
       <div className="pu-panel-grid">
         <div>
-          {bet || pending?.kind === "bet" || exited ? (
+          {bet || pending?.kind === "bet" ? (
             <div className="pu-staked">
               <small>Bet</small>
-              <b>{units(bet?.amount ?? pending?.amount ?? Number(amount))}</b>
+              <b>{units(bet?.amount ?? pending.amount)}</b>
             </div>
           ) : (
             <div className="pu-step">
@@ -197,8 +153,6 @@ function Panel({ index, s, online, submit, modal }) {
                   ? "Hawa mein"
                   : "Patang taiyar"}
             </small>
-          ) : exited ? (
-            <small className="pu-status">Aap is udaan se exit kar chuke hain</small>
           ) : (
             <div className="pu-chips">
               {[10, 50, 100, 500].map((v) => (
@@ -212,23 +166,21 @@ function Panel({ index, s, online, submit, modal }) {
         <button
           ref={button}
           className="pu-action"
-          disabled={!!pending || exited || !online}
-          style={pending || exited ? { opacity: 1, cursor: "default" } : undefined}
+          disabled={!!pending || !online}
+          style={pending ? {opacity:1, cursor:"default"} : undefined}
           onClick={() => act()}
         >
           <strong>{label}</strong>
           <small>
             {units(
-              pending?.kind === "cash"
-                ? pending.quoteAmount
-                : active
-                  ? Math.round(current.amount * live * 100) / 100
-                  : bet?.amount || Number(amount),
+              active
+                ? Math.round(current.amount * live * 100) / 100
+                : bet?.amount || Number(amount),
             )}
           </small>
         </button>
       </div>
-      {current && !bet && !exited && (
+      {current && !bet && (
         <small className="pu-status">
           {current.status === "won"
             ? "Jeet · " + units(current.paid)
@@ -258,14 +210,8 @@ function Panel({ index, s, online, submit, modal }) {
           />
           <span aria-hidden="true">x</span>
           <label className="pu-repeat">
-            <input
-              type="checkbox"
-              checked={auto}
-              onChange={(e) => {
-                last.current = s.id;
-                setAuto(e.target.checked);
-              }}
-            />
+            <input type="checkbox" checked={auto}
+              onChange={(e) => { last.current = s.id; setAuto(e.target.checked); }} />
             Repeat next rounds
           </label>
         </div>
@@ -273,7 +219,6 @@ function Panel({ index, s, online, submit, modal }) {
     </article>
   );
 }
-
 async function digest(s) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -283,7 +228,6 @@ async function digest(s) {
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
-
 function Proofs({ s, seen }) {
   const [id, choose] = useState(""),
     [result, set] = useState("");
@@ -317,7 +261,7 @@ function Proofs({ s, seen }) {
       {r ? (
         <>
           <label>
-            Pichli 30 udaanein
+            Pichli 40 udaanein
             <select
               value={String(r.id)}
               onChange={(e) => {
@@ -345,7 +289,6 @@ function Proofs({ s, seen }) {
     </>
   );
 }
-
 function Board({ s }) {
   const [tab, set] = useState("Live bets"),
     [sort, setSort] = useState(false),
@@ -418,7 +361,7 @@ function Board({ s }) {
                   >
                     {r.name.slice(0, 2).toUpperCase()}
                   </i>
-                  {r.mine ? r.name + " (aap)" : r.name}
+                  {r.mine ? "Aap" : r.name}
                 </>
               )}
             </span>
@@ -448,18 +391,13 @@ function Board({ s }) {
     </aside>
   );
 }
-
 export default function PatangGame({ onExit }) {
   const [audio] = useState(createPatangAudio);
   const [cachedRounds] = useState(() => {
     try {
       const rows = JSON.parse(localStorage.getItem("patang-public-history") || "[]");
-      return Array.isArray(rows)
-        ? rows.slice(0, 30).filter((r) => Number.isSafeInteger(r?.id) && Number.isFinite(r.x))
-        : [];
-    } catch {
-      return [];
-    }
+      return Array.isArray(rows) ? rows.slice(0,40).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
+    } catch { return []; }
   });
   const savedRound = useRef(null);
 
@@ -473,44 +411,30 @@ export default function PatangGame({ onExit }) {
     applied = useRef(0),
     timer = useRef(),
     mounted = useRef(true),
-    last = useRef("");
 
+    last = useRef("");
   const notify = useCallback((msg) => {
     say(msg);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => say(""), 3500);
   }, []);
-
   const latest = useRef(null);
   const fastSocket = useRef(false);
-  const reading = useRef(null),
-    subscribed = useRef(false),
-    actions = useRef(0);
+  const reading = useRef(null), subscribed = useRef(false), actions = useRef(0);
   const lastRead = useRef(0);
-
-  const accept = useCallback(
-    (v, n, t) => {
+  const accept = useCallback((v,n,t) => {
       if (!mounted.current) return false;
       const prev = latest.current;
-      if (
-        prev &&
-        ((v.revision ?? 0) < (prev.revision ?? 0) ||
+      if (prev && ((v.revision ?? 0) < (prev.revision ?? 0) ||
           ((v.revision ?? 0) === (prev.revision ?? 0) &&
-            (v.now < prev.now || (v.now === prev.now && n <= applied.current))))
-      )
-        return false;
+          (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return false;
       if (!v.personal) v.personal = prev?.personal || [];
       const newest = v.history?.[0]?.id;
       if (newest != null && newest !== savedRound.current) {
         savedRound.current = newest;
         try {
-          localStorage.setItem(
-            "patang-public-history",
-            JSON.stringify(v.history.slice(0, 30).map(({ id, x }) => ({ id, x }))),
-          );
-        } catch {
-          /* Storage can be unavailable in private browsing. */
-        }
+          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,40).map(({id,x}) => ({id,x}))));
+        } catch { /* Storage can be unavailable in private browsing. */ }
       }
       latest.current = v;
       applied.current = n;
@@ -519,33 +443,23 @@ export default function PatangGame({ onExit }) {
       seen.current[v.nextId] ??= v.nextHash;
       delete seen.current[v.id - 101];
       const key = v.id + v.phase;
-      audio.round(v.phase, elapsed(v), Boolean(last.current && key !== last.current));
+      audio.round(v.phase,elapsed(v),Boolean(last.current && key !== last.current));
       last.current = key;
       set(v);
       net(true);
       return true;
-    },
-    [audio],
-  );
-
+  }, [audio]);
   const refresh = useCallback(() => {
-    const socket = connectSocket(),
-      socketId = socket?.id || "";
+    const socket = connectSocket(), socketId = socket?.id || "";
     if (reading.current?.id === socketId) return reading.current.task;
-    const n = ++seq.current,
-      t = performance.now();
+    const n = ++seq.current, t = performance.now();
     const run = async () => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 7000);
       try {
-        const response = await fetch(
-          "/api/patang" + (socketId ? "?socket=" + encodeURIComponent(socketId) : ""),
-          {
-            credentials: "same-origin",
-            cache: "no-store",
-            signal: controller.signal,
-          },
-        );
+        const response = await fetch("/api/patang" + (socketId ? "?socket="+encodeURIComponent(socketId) : ""), {
+          credentials:"same-origin", cache:"no-store", signal:controller.signal
+        });
         const v = await response.json();
         if (!response.ok) throw Error(v.message || "Udaan se dobara jud rahe hain");
         if (!mounted.current) return;
@@ -554,56 +468,43 @@ export default function PatangGame({ onExit }) {
           subscribed.current = !!socketId && v.stream === true;
           lastRead.current = performance.now();
         }
-        accept(v, n, t);
-      } catch (e) {
+        accept(v,n,t);
+      } catch(e) {
         if (mounted.current && n === seq.current) {
-          subscribed.current = false;
-          net(false);
-          notify(e.message);
+          subscribed.current=false; net(false);notify(e.message);
         }
       } finally {
         clearTimeout(timeout);
-        if (reading.current?.n === n) reading.current = null;
+        if(reading.current?.n === n) reading.current=null;
       }
     };
-    const task = run();
-    reading.current = { id: socketId, n, task };
-    return task;
-  }, [notify, accept]);
-
+    const task = run();reading.current={id:socketId,n,task};return task;
+  }, [notify,accept]);
   useEffect(() => {
     mounted.current = true;
     const socket = connectSocket();
-    const watch = () => {
-      subscribed.current = false;
-      refresh();
-    };
-    const disconnected = () => {
-      subscribed.current = false;
-      lastRead.current = 0;
-    };
-    const account = (frame) => {
+    const watch = () => { subscribed.current=false;refresh(); };
+    const disconnected = () => { subscribed.current=false;lastRead.current=0; };
+    const account = frame => {
       if (mounted.current) accept(frame, ++seq.current, performance.now());
     };
     socket.on("patang:account", account);
-    const table = (frame) => {
+    const table = frame => {
       if (document.hidden || !mounted.current) return;
-      const prev = latest.current;
+      const prev=latest.current;
       if (!prev || frame.revision < prev.revision) return;
       if (frame.handStamp !== prev.handStamp) {
         const phaseKey = frame.id + frame.phase;
         if (last.current !== phaseKey && frame.now >= prev.now) {
-          audio.round(frame.phase, frame.now - frame.start, true);
-          last.current = phaseKey;
+          audio.round(frame.phase,frame.now-frame.start,true);
+          last.current=phaseKey;
         }
         if (!actions.current || prev.id !== frame.id) refresh();
         return;
       }
-      accept({ ...prev, ...frame }, ++seq.current, performance.now());
+      accept({...prev,...frame},++seq.current,performance.now());
     };
-    socket.on("connect", watch);
-    socket.on("disconnect", disconnected);
-    socket.on("patang:table", table);
+    socket.on("connect", watch);socket.on("disconnect",disconnected);socket.on("patang:table",table);
     refresh();
     let lastRecovery = -Infinity;
     const t = setInterval(() => {
@@ -611,31 +512,23 @@ export default function PatangGame({ onExit }) {
       const v = latest.current;
       const now = performance.now();
       const serverNow = v ? v.now + now - v.anchor : 0;
-      if (
-        v?.phase === "cut" &&
-        serverNow >= (v.nextRoundAt ?? v.now + 3000) + 350 &&
-        now - lastRecovery >= 2500
-      ) {
+      if (v?.phase === "cut" && serverNow >= (v.nextRoundAt ?? v.now + 3000) + 350 &&
+          now - lastRecovery >= 2500) {
         lastRecovery = now;
         refresh();
         return;
       }
-      const interval = subscribed.current && socket.connected ? 30000 : 2000;
-      if (performance.now() - lastRead.current >= interval) refresh();
-    }, 1000);
-    const breeze = setInterval(audio.sync, 350);
-    const visibility = () => {
-      audio.sync();
-      if (!document.hidden) refresh();
-    };
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("pointerdown", audio.unlock);
-    window.addEventListener("touchend", audio.unlock);
-    window.addEventListener("click", audio.unlock);
-    window.addEventListener("keydown", audio.unlock);
+      const interval=subscribed.current && socket.connected ? 30000 : 2000;
+      if(performance.now()-lastRead.current >= interval)refresh();
+    },1000);
+    const breeze = setInterval(audio.sync,350);
+    const visibility = () => {audio.sync();if(!document.hidden)refresh();};
+    document.addEventListener("visibilitychange",visibility);
+    window.addEventListener("pointerdown",audio.unlock);
+    window.addEventListener("keydown",audio.unlock);
     const off = () => {
       net(false);
-      audio.round("offline", 0, false);
+      audio.round("offline",0,false);
       notify("Connection toot gaya");
     };
     window.addEventListener("offline", off);
@@ -647,21 +540,17 @@ export default function PatangGame({ onExit }) {
       clearTimeout(timer.current);
       socket.off("patang:account", account);
       socket.off("connect", watch);
-      socket.off("disconnect", disconnected);
-      socket.off("patang:table", table);
+      socket.off("disconnect",disconnected);socket.off("patang:table",table);
       socket.emit("patang:leave");
       window.removeEventListener("online", refresh);
       window.removeEventListener("offline", off);
       clearInterval(breeze);
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("pointerdown", audio.unlock);
-      window.removeEventListener("touchend", audio.unlock);
-      window.removeEventListener("click", audio.unlock);
-      window.removeEventListener("keydown", audio.unlock);
+      document.removeEventListener("visibilitychange",visibility);
+      window.removeEventListener("pointerdown",audio.unlock);
+      window.removeEventListener("keydown",audio.unlock);
       audio.close();
     };
   }, [refresh, notify]);
-
   useEffect(() => {
     const close = (e) => {
       if (e.key === "Escape") open("");
@@ -669,23 +558,19 @@ export default function PatangGame({ onExit }) {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, []);
-
   async function submit(cmd) {
     actions.current++;
     try {
-      const body = { ...cmd, fast: true, key: crypto.randomUUID() };
+      const body = { ...cmd, fast:true, key: crypto.randomUUID() };
       audio.play("tap");
       let res;
       let sent = performance.now();
       try {
         const socket = connectSocket();
         if (fastSocket.current && subscribed.current && socket.connected) {
-          const ack = await new Promise((resolve) =>
-            socket
-              .timeout(600)
-              .emit("patang:action", body, (err, reply) => resolve(err ? null : reply)),
-          );
-          if (ack?.status) throw Object.assign(Error(ack.message), { status: ack.status });
+          const ack = await new Promise(resolve =>
+            socket.timeout(1500).emit("patang:action", body, (err, reply) => resolve(err ? null : reply)));
+          if (ack?.status) throw Object.assign(Error(ack.message), {status:ack.status});
           if (ack?.snapshot) res = ack;
         }
         if (!res) res = await api("/patang", body);
@@ -698,22 +583,17 @@ export default function PatangGame({ onExit }) {
       audio.play(cmd.kind);
       if (res.snapshot) {
         if (!accept(res.snapshot, ++seq.current, sent) && !latest.current) void refresh();
-      } else await refresh();
+      }
+      else await refresh();
       return true;
     } catch (e) {
       notify(e.message);
       audio.play("error");
       void refresh();
       return false;
-    } finally {
-      actions.current--;
-    }
+    } finally { actions.current--; }
   }
-
-  function soundToggle() {
-    mute(audio.toggle());
-  }
-
+  function soundToggle() { mute(audio.toggle()); }
   return (
     <main className="pu">
       <header className="pu-header">
@@ -737,11 +617,7 @@ export default function PatangGame({ onExit }) {
           >
             ⓘ
           </button>
-          <button
-            aria-pressed={sound}
-            aria-label={sound ? "Sound on" : "Sound off"}
-            onClick={soundToggle}
-          >
+          <button className="pu-wide" aria-label="Sound" onClick={soundToggle}>
             {sound ? "♫" : "♩"}
           </button>
           <button aria-label="Game menu" onClick={() => open("menu")}>
@@ -781,7 +657,9 @@ export default function PatangGame({ onExit }) {
             </div>
             <footer className="pu-foot">
               <span>
-                {s.unit === "coins" ? "Sirf virtual coins" : "StarPlayers wallet"}
+                {s.unit === "coins"
+                  ? "Sirf virtual coins"
+                  : "StarPlayers wallet"}
               </span>
               <button onClick={() => open("fair")}>
                 Provably fair kaise kaam karta hai
@@ -791,17 +669,9 @@ export default function PatangGame({ onExit }) {
         </div>
       ) : (
         <section aria-label="Pichli udaanein">
-          {cachedRounds.length > 0 && (
-            <div className="pu-history">
-              <div>
-                {cachedRounds.slice(0, 30).map((r) => (
-                  <span key={r.id} className={tint(r.x)}>
-                    {r.x.toFixed(2)}x
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          {cachedRounds.length > 0 && <div className="pu-history"><div>
+            {cachedRounds.slice(0,30).map(r => <span key={r.id} className={tint(r.x)}>{r.x.toFixed(2)}x</span>)}
+          </div></div>}
           <p className="pu-empty">Live udaan se jud rahe hain…</p>
         </section>
       )}
