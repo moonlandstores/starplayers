@@ -16,69 +16,35 @@ export function multiplier(ms) {
 export function elapsed(s) {
   return s.now - s.start + performance.now() - s.anchor;
 }
-function polygon(g, points, color) {
-  g.beginPath();
-  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.closePath();
-  g.fillStyle = color;
-  g.fill();
+const asset = name => "/images/patang/" + name + ".png";
+const MAIN_KITE = "patang"; // Use "patang-bans" for the bamboo artwork.
+function loadSprite(name) {
+  const image = new Image();
+  image.src = asset(name);
+  return image;
 }
-function kite(g, x, y, size, angle, t) {
+function ready(image) { return image.complete && image.naturalWidth > 0; }
+function kite(g, sprites, x, y, size, angle, t) {
   g.save();
   g.translate(x, y);
   g.rotate(angle);
-  g.scale(size, size);
-  g.strokeStyle = "#ffe99c";
-  g.lineWidth = 0.025;
-  g.beginPath();
-  g.moveTo(0, 0.65);
-  g.bezierCurveTo(0.23 * Math.sin(t), 1, -0.2, 1.05, 0.06 * Math.cos(t), 1.35);
-  g.stroke();
-  polygon(
-    g,
-    [
-      [0, -0.68],
-      [-0.57, 0],
-      [0, 0.04],
-    ],
-    "#ff508b",
-  );
-  polygon(
-    g,
-    [
-      [0, -0.68],
-      [0.57, 0],
-      [0, 0.04],
-    ],
-    "#ffb329",
-  );
-  polygon(
-    g,
-    [
-      [-0.57, 0],
-      [0, 0.04],
-      [0, 0.68],
-    ],
-    "#bf1856",
-  );
-  polygon(
-    g,
-    [
-      [0.57, 0],
-      [0, 0.04],
-      [0, 0.68],
-    ],
-    "#e58200",
-  );
-  g.strokeStyle = "#673353";
-  g.lineWidth = 0.018;
-  g.beginPath();
-  g.moveTo(0, -0.68);
-  g.lineTo(0, 0.68);
-  g.moveTo(-0.57, 0);
-  g.quadraticCurveTo(0, -0.095, 0.57, 0);
-  g.stroke();
+  const height = 1.4 * size;
+  if (ready(sprites.tail)) {
+    g.save();
+    g.translate(0, height * .47);
+    g.rotate(Math.sin(t) * .19);
+    g.drawImage(sprites.tail, -size * .14, 0, size * .28, size * .74);
+    g.restore();
+  }
+  if (ready(sprites.body)) {
+    const width = height * sprites.body.naturalWidth / sprites.body.naturalHeight;
+    g.drawImage(sprites.body, -width / 2, -height / 2, width, height);
+  }
   g.restore();
+}
+function Layer({name, className}) {
+  return <img src={asset(name)} alt="" draggable={false} className={className}
+    style={{background:"transparent", opacity:1, clipPath:"none", transform:"none", pointerEvents:"none", objectFit:"fill"}} />;
 }
 export default function Stage({ snapshot: s, online }) {
   const ref = useRef(),
@@ -99,6 +65,7 @@ export default function Stage({ snapshot: s, online }) {
       crashedAt = 0,
       lastPos = [0.12, 0.84],
       fallFrom = lastPos;
+    const sprites = {body:loadSprite(MAIN_KITE), tail:loadSprite("poonch"), line:loadSprite("dor"), spark:loadSprite("chamak")};
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function resize() {
       const box = c.getBoundingClientRect();
@@ -154,16 +121,14 @@ export default function Stage({ snapshot: s, online }) {
       if (p !== "cut" || t - crashedAt < 450) {
         g.globalAlpha =
           p === "cut" ? Math.max(0, 1 - (t - crashedAt) / 450) : 0.92;
-        g.strokeStyle = "#ffe8c6";
-        g.lineWidth = 1.5;
-        g.beginPath();
-        g.moveTo(w * 0.105, h * 0.866);
-        g.quadraticCurveTo(w * (0.12 + 0.48 * (px - 0.12)), h * 0.84, sx, sy);
-        g.stroke();
+        const anchorX = w * .105, anchorY = h * .866;
+        if (ready(sprites.line) && sy < anchorY && sx > anchorX) {
+          g.drawImage(sprites.line, anchorX, sy, sx - anchorX, anchorY - sy);
+        }
         g.globalAlpha = 1;
       }
       kite(
-        g,
+        g, sprites,
         sx,
         sy,
         size,
@@ -174,12 +139,12 @@ export default function Stage({ snapshot: s, online }) {
       );
       if (p === "flying" && !reduced) {
         const m = [2, 5, 10, 20].findLast((v) => x >= v);
-        if (m && x / m < 1.09) {
-          g.fillStyle = "#fff2bf";
+        if (m && x / m < 1.09 && ready(sprites.spark)) {
+          const sparkSize = Math.max(7, size * .12);
           for (let i = 0; i < 9; i++) {
             const a = i * 2.4 + sec * 0.6,
               r = size * (0.64 + (x / m - 1) * 3);
-            g.fillRect(sx + Math.cos(a) * r, sy + Math.sin(a) * r, 3, 3);
+            g.drawImage(sprites.spark, sx + Math.cos(a) * r - sparkSize/2, sy + Math.sin(a) * r - sparkSize/2, sparkSize, sparkSize);
           }
         }
       }
@@ -200,29 +165,16 @@ export default function Stage({ snapshot: s, online }) {
     };
   }, []);
   return (
-    <section className={"pu-stage " + s.phase} aria-label="Live udaan">
+    <section className={"pu-stage " + s.phase} aria-label="Live udaan" style={{backgroundImage: `url(${asset("aasman-shaam")})`, backgroundSize:"100% 100%"}}>
       <div className="pu-night" ref={night} />
-      <div className="pu-sun" />
-      <i className="pu-cloud c1" />
-      <i className="pu-cloud c2" />
-      <i className="pu-far f1" />
-      <i className="pu-far f2" />
-      <i className="pu-far f3" />
-      <svg
-        className="pu-roofs"
-        viewBox="0 0 1000 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path
-          fill="#160d29"
-          d="M0 60h58V49h28v11h47V41h62v18h25V32h22V21h18v11h17v28h69V45q23-29 46 0v16h66V48h48V34h41v19h44V42h27V27h21v15h37v17h58V38h56v12h39V35q19-22 38 0v24h47V44h49v56H0Z"
-        />
-        <path
-          fill="#10091e"
-          d="M0 85h90V71h162v12h150V72h140v14h139V74h180v10h139v16H0Z"
-        />
-      </svg>
+      <Layer className="pu-sun" name="suraj" />
+      <Layer className="pu-cloud c1" name="baadal" />
+      <Layer className="pu-cloud c2" name="baadal" />
+      <Layer className="pu-far f1" name="door-ki-patang-neeli" />
+      <Layer className="pu-far f2" name="door-ki-patang-hari" />
+      <Layer className="pu-far f3" name="door-ki-patang-sunahri" />
+      <Layer className="pu-roofs" name="chhatein-peeche" />
+      <Layer className="pu-roofs" name="chhatein-aage" />
       <canvas ref={ref} aria-hidden="true" />
       <div className="pu-center">
         {s.phase === "cut" && <b>KAI PO CHE!</b>}
