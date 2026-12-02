@@ -287,8 +287,8 @@ function FlightStage({ state, timeLeft, syncedNow, clockRef }) {
           </defs>
           {desktop && flying && (
             <g className="av-takeoff-reveal" aria-hidden="true">
-              <rect width="900" height="410" fill="#080e14" />
-              <path d={desktopRayPath(elapsed)} fill="#142029" />
+              <rect width="900" height="410" fill="#000000" />
+              <path d={desktopRayPath(elapsed)} fill="#0c0c0c" />
             </g>
           )}
           {flightColors.map((color, index) => (
@@ -796,6 +796,14 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   return (
     <div className="av-root">
       <style>{`
+        .av-root .av-arena > .av-plot {
+          background: #000 repeating-conic-gradient(from 0deg at 9.6% 87%, #000 0deg 9deg, #0c0c0c 9deg 18deg);
+        }
+        .av-root .av-arena-flying > .av-plot { background: #000; }
+        .av-root .av-arena-flying > .av-plot::before {
+          background: repeating-conic-gradient(#000 0deg 9deg, #0c0c0c 9deg 18deg);
+        }
+        .av-root .av-arena > .av-plot::after { background: none; }
         .av-root .av-header {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;}
         .av-root .av-header .av-brand img {max-width:100%;}
         .av-root .av-header .av-header-right {display:flex; align-items:center; gap:6px;}
