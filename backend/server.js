@@ -399,8 +399,8 @@ function createApp({
   function rate(limit, windowMs) {
     return (req, res, next) => {
       const t = now();
-      const k = `${req.path}:${
-        req.path.startsWith('/api/board-live/') && req.player?.id ? req.player.id : req.ip
+      const k = `${req.path==='/api/patang'?req.method+' ':''}${req.path}:${
+        (req.path.startsWith('/api/board-live/') || req.path==='/api/patang') && req.player?.id ? req.player.id : req.ip
       }`;
       if (buckets.size > 10000) {
         for (const [bk, bv] of buckets) if (bv.until <= t) buckets.delete(bk);
@@ -719,6 +719,7 @@ function createApp({
   });
 
   require('./access-pass').accessRoutes({ app, store, wrap, auth, rate, local: true });
+  require('./patang').install({app, store, wrap, auth, rate, cashEnabled, local:isLocalOrigin});
   require('./game-wallet').gameWalletRoutes({ app, store, wrap, auth, rate, enabled: isLocalOrigin });
   require('./banner-settings').bannerRoutes({ app, store, wrap, adminAuth, rate, isAdmin });
   require('./game-fees').feeRoutes({ app, store, wrap, auth, adminAuth, rate, isAdmin, isSuperAdmin, enabled: true });
@@ -814,6 +815,7 @@ if (require.main === module) {
     if (typeof app.locals.attachBoardLiveSocket === 'function') {
       app.locals.attachBoardLiveSocket(io);
     }
+    app.locals.startPatang(io);
     (app.locals.attachCashAviator || attachAviatorSocket)(io);
 
     const port = Number(process.env.PORT) || 5001;

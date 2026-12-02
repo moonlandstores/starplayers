@@ -1,0 +1,676 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../../practice";
+import { connectSocket } from "../../socket";
+import Stage, { elapsed, multiplier } from "./Stage";
+import "./patang.css";
+
+const fmt = (n) =>
+  Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const tint = (x) => (x >= 10 ? "pink" : x >= 2 ? "gold" : "blue");
+function Panel({ index, s, online, submit, modal }) {
+  const [amount, setAmount] = useState("100"),
+    [tab, setTab] = useState("Bet"),
+    [target, setTarget] = useState("2.00");
+  const [enabled, enable] = useState(false),
+    [auto, setAuto] = useState(false),
+    [limit, setLimit] = useState(""),
+    [floor, setFloor] = useState("");
+  const [busy, setBusy] = useState(false),
+    [live, setLive] = useState(1);
+  const last = useRef(0),
+    count = useRef(0),
+    lock = useRef(false),
+    button = useRef();
+  const current = s.mine[index],
+    queued = s.queued[index],
+    flying = s.phase === "flying",
+    waiting = s.phase === "waiting";
+  const active = current?.status === "open" && flying;
+  const bet = active ? current : queued || (waiting ? current : null);
+  const kind = active ? "cash" : bet ? "cancel" : "bet";
+  const units = (n) => (s.unit === "₹" ? "₹" + fmt(n) : fmt(n) + " coins");
+  async function act(automatic = false) {
+    if (lock.current || !online) return false;
+    lock.current = true;
+    setBusy(true);
+    const id = active || waiting ? s.id : s.nextId;
+    const ok = await submit({
+      kind,
+      panel: index + 1,
+      round: id,
+      ticket: bet?.ticket,
+      minimum: automatic ? Number(floor || 0) : null,
+      amount: Number(amount),
+      target: enabled ? Number(target) : null,
+    });
+    if (automatic && !ok) setAuto(false);
+    lock.current = false;
+    setBusy(false);
+    return ok;
+  }
+  useEffect(() => {
+    if (
+      !auto ||
+      !online ||
+      !waiting ||
+      current ||
+      last.current === s.id ||
+      lock.current
+    )
+      return;
+    if (
+      (limit && count.current >= Number(limit)) ||
+      s.coins - Number(amount) < Number(floor || 0)
+    ) {
+      setAuto(false);
+      return;
+    }
+    last.current = s.id;
+    act(true).then((ok) => {
+      if (ok) {
+        count.current++;
+        if (limit && count.current >= Number(limit)) setAuto(false);
+      }
+    });
+  }, [s, auto, online]);
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => setLive(multiplier(elapsed(s)));
+    tick();
+    const t = setInterval(tick, 90);
+    return () => clearInterval(t);
+  }, [s, active]);
+  useEffect(() => {
+    const key = (e) => {
+      if (
+        e.code === "Space" &&
+        Number(e.shiftKey) === index &&
+        !e.repeat &&
+        !modal &&
+        !e.target.closest("input,button,select,textarea,dialog")
+      ) {
+        e.preventDefault();
+        button.current?.click();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [modal, index]);
+  const label = active
+    ? "Cash Out"
+    : bet
+      ? "Cancel"
+      : waiting
+        ? "Patang Udao"
+        : "Agli udaan";
+  return (
+    <article className={"pu-panel " + (active ? "active" : "")}>
+      <header>
+        <b>
+          PATANG {index + 1}
+          {active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+        </b>
+        <div className="pu-switch">
+          {["Bet", "Auto"].map((v) => (
+            <button key={v} aria-pressed={tab === v} onClick={() => setTab(v)}>
+              {v}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="pu-panel-grid">
+        <div>
+          {bet ? (
+            <div className="pu-staked">
+              <small>Bet</small>
+              <b>{units(bet.amount)}</b>
+            </div>
+          ) : (
+            <div className="pu-step">
+              <button
+                aria-label="Amount ghatao"
+                onClick={() =>
+                  setAmount(String(Math.max(1, Number(amount) - 10)))
+                }
+              >
+                −
+              </button>
+              <input
+                aria-label={"Patang " + (index + 1) + " amount"}
+                type="number"
+                min="1"
+                max="10000"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+              <button
+                aria-label="Amount badhao"
+                onClick={() =>
+                  setAmount(String(Math.min(10000, Number(amount) + 10)))
+                }
+              >
+                +
+              </button>
+            </div>
+          )}
+          {bet ? (
+            <small className="pu-status">
+              {bet.target
+                ? "Auto utaaro · " + bet.target.toFixed(2) + "x"
+                : active
+                  ? "Hawa mein"
+                  : "Patang taiyar"}
+            </small>
+          ) : (
+            <div className="pu-chips">
+              {[10, 50, 100, 500].map((v) => (
+                <button key={v} onClick={() => setAmount(String(v))}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button
+          ref={button}
+          className="pu-action"
+          disabled={busy || !online}
+          onClick={() => act()}
+        >
+          <strong>{label}</strong>
+          <small>
+            {units(
+              active
+                ? Math.round(current.amount * live * 100) / 100
+                : bet?.amount || Number(amount),
+            )}
+          </small>
+        </button>
+      </div>
+      {current && !bet && (
+        <small className="pu-status">
+          {current.status === "won"
+            ? "Jeet · " + units(current.paid)
+            : s.phase === "cut"
+              ? "Dor kat gayi"
+              : ""}
+        </small>
+      )}
+      {tab === "Auto" && (
+        <div className="pu-auto">
+          <label>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => enable(e.target.checked)}
+            />{" "}
+            Auto utaaro at
+          </label>
+          <input
+            aria-label="Auto multiplier"
+            type="number"
+            value={target}
+            min="1.01"
+            step=".01"
+            onChange={(e) => setTarget(e.target.value)}
+          />
+          <label>
+            Rounds ki limit
+            <input
+              type="number"
+              min="1"
+              placeholder="Koi limit nahi"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+          </label>
+          <label>
+            Minimum balance
+            <input
+              type="number"
+              min="0"
+              placeholder="0"
+              value={floor}
+              onChange={(e) => setFloor(e.target.value)}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={auto}
+              onChange={(e) => {
+                count.current = 0;
+                setAuto(e.target.checked);
+              }}
+            />{" "}
+            Auto Bet
+          </label>
+        </div>
+      )}
+    </article>
+  );
+}
+async function digest(s) {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(s),
+  );
+  return Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+function Proofs({ s, seen }) {
+  const [id, choose] = useState(""),
+    [result, set] = useState("");
+  const r = s.history.find((v) => String(v.id) === id) || s.history[0];
+  async function verify() {
+    try {
+      const h = await digest(r.id + "|" + r.seed),
+        d = await digest("patang-v1|" + r.id + "|" + r.seed);
+      const x = Math.min(
+        1000,
+        Math.floor(100 / (1 - parseInt(d.slice(0, 13), 16) / 2 ** 52)) / 100,
+      );
+      set(
+        h === r.hash && x === r.x && (!seen[r.id] || seen[r.id] === h)
+          ? seen[r.id]
+            ? "Pehle dekha hash aur result match hue."
+            : "Revealed hash aur result match hue. Is device ne pehle hash record nahi kiya."
+          : "Verification failed",
+      );
+    } catch {
+      set("Verification ke liye HTTPS ya localhost kholein.");
+    }
+  }
+  return (
+    <>
+      <h2>Udaan verify karein</h2>
+      <small>Udaan #{s.id} · commitment</small>
+      <code>{s.hash}</code>
+      <small>Agli udaan #{s.nextId} · commitment</small>
+      <code>{s.nextHash}</code>
+      {r ? (
+        <>
+          <label>
+            Pichli 100 udaanein
+            <select
+              value={String(r.id)}
+              onChange={(e) => {
+                choose(e.target.value);
+                set("");
+              }}
+            >
+              {s.history.map((v) => (
+                <option value={v.id} key={v.id}>
+                  #{v.id} · {v.x.toFixed(2)}x
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>Server seed</small>
+          <code>{r.seed}</code>
+          <small>Revealed hash</small>
+          <code>{r.hash}</code>
+          <button onClick={verify}>Verify #{r.id}</button>
+          <p role="status">{result}</p>
+        </>
+      ) : (
+        <p>Pehli udaan ke baad seed milega.</p>
+      )}
+    </>
+  );
+}
+function Board({ s }) {
+  const [tab, set] = useState("Live bets"),
+    [sort, setSort] = useState(false),
+    board = useRef();
+  const rows =
+    tab === "Live bets"
+      ? s.rows
+      : tab === "Meri bets"
+        ? s.personal
+        : sort
+          ? [...s.topX].sort((a, b) => b.x - a.x)
+          : s.top;
+  return (
+    <aside className="pu-board" ref={board}>
+      <div className="pu-switch">
+        {["Live bets", "Meri bets", "Top"].map((v) => (
+          <button
+            key={v}
+            aria-pressed={tab === v}
+            onClick={() => {
+              set(v);
+              if (innerWidth <= 760)
+                board.current.scrollIntoView({ block: "start" });
+            }}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      <div className="pu-totals">
+        <div>
+          <b>{s.players}</b>
+          <small>khiladi is udaan mein</small>
+        </div>
+        <div>
+          <b>{fmt(s.rows.reduce((n, b) => n + b.paid, 0))}</b>
+          <small>kul jeet</small>
+        </div>
+      </div>
+      {tab === "Top" && (
+        <button onClick={() => setSort(!sort)}>
+          {sort ? "Best multiplier ▾" : "Badi jeet ▾"}
+        </button>
+      )}
+      <div className="pu-table">
+        <div className="pu-row head">
+          <span>{tab === "Meri bets" ? "UDAAN" : "KHILADI"}</span>
+          <span>BET</span>
+          <span>X</span>
+          <span>JEET</span>
+        </div>
+        {rows.map((r, i) => (
+          <div
+            key={i}
+            className={
+              "pu-row " + (r.mine ? "mine" : "") + " " + (r.paid ? "win" : "")
+            }
+          >
+            <span>
+              {tab === "Meri bets" ? (
+                "#" + r.round
+              ) : (
+                <>
+                  <i
+                    style={{
+                      background: ["#ffc175", "#89ccf2", "#ed93b5", "#b1df97"][
+                        i % 4
+                      ],
+                    }}
+                  >
+                    {r.name.slice(0, 2).toUpperCase()}
+                  </i>
+                  {r.mine ? "Aap" : r.name}
+                </>
+              )}
+            </span>
+            <span>{fmt(r.amount)}</span>
+            <span>{r.x ? r.x.toFixed(2) + "x" : "—"}</span>
+            <span>
+              {r.paid
+                ? fmt(r.paid)
+                : r.status === "lost"
+                  ? "0"
+                  : r.status === "cancelled"
+                    ? "↩"
+                    : "—"}
+            </span>
+          </div>
+        ))}
+        {!rows.length && (
+          <p className="pu-empty">
+            {tab === "Live bets"
+              ? "Is udaan ki pehli patang aap udao."
+              : tab === "Meri bets"
+                ? "Aapki settled bets yahan dikhengi."
+                : "Pehli jeet ke baad ranking dikhegi."}
+          </p>
+        )}
+      </div>
+    </aside>
+  );
+}
+export default function PatangGame({ onExit }) {
+  const [s, set] = useState(null),
+    [online, net] = useState(false),
+    [toast, say] = useState(""),
+    [modal, open] = useState(""),
+    [sound, mute] = useState(false);
+  const seen = useRef({}),
+    seq = useRef(0),
+    applied = useRef(0),
+    timer = useRef(),
+    mounted = useRef(true),
+    audio = useRef(),
+    tone = useRef(false),
+    last = useRef("");
+  const notify = useCallback((msg) => {
+    say(msg);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => say(""), 3500);
+  }, []);
+  function beep(hz) {
+    if (!tone.current || !audio.current) return;
+    const a = audio.current,
+      o = a.createOscillator(),
+      g = a.createGain();
+    o.connect(g);
+    g.connect(a.destination);
+    o.frequency.value = hz;
+    g.gain.setValueAtTime(0.05, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.16);
+    o.start();
+    o.stop(a.currentTime + 0.17);
+  }
+  const refresh = useCallback(async () => {
+    const n = ++seq.current,
+      t = performance.now();
+    try {
+      const v = await api("/patang");
+      if (n <= applied.current || !mounted.current) return;
+      applied.current = n;
+      v.anchor = (performance.now() + t) / 2;
+      if (v.phase !== "cut") seen.current[v.id] ??= v.hash;
+      seen.current[v.nextId] ??= v.nextHash;
+      delete seen.current[v.id - 101];
+      const key = v.id + v.phase;
+      if (last.current && key !== last.current)
+        beep(v.phase === "cut" ? 140 : 520);
+      last.current = key;
+      set(v);
+      net(true);
+    } catch (e) {
+      if (mounted.current && n === seq.current) {
+        net(false);
+        notify(e.message);
+      }
+    }
+  }, [notify]);
+  useEffect(() => {
+    mounted.current = true;
+    refresh();
+    const socket = connectSocket(),
+      watch = () => {
+        socket.emit("patang:watch");
+        refresh();
+      };
+    socket.on("connect", watch);
+    if (socket.connected) watch();
+    socket.on("patang:refresh", refresh);
+    const t = setInterval(refresh, 1400);
+    const off = () => {
+      net(false);
+      notify("Connection toot gaya");
+    };
+    window.addEventListener("offline", off);
+    window.addEventListener("online", refresh);
+    return () => {
+      mounted.current = false;
+      applied.current = ++seq.current;
+      clearInterval(t);
+      clearTimeout(timer.current);
+      socket.off("connect", watch);
+      socket.off("patang:refresh", refresh);
+      socket.emit("patang:leave");
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", off);
+      audio.current?.close();
+      audio.current = null;
+    };
+  }, [refresh, notify]);
+  useEffect(() => {
+    const close = (e) => {
+      if (e.key === "Escape") open("");
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+  async function submit(cmd) {
+    const body = { ...cmd, key: crypto.randomUUID() };
+    try {
+      let res;
+      try {
+        res = await api("/patang", body);
+      } catch (e) {
+        if (e.status) throw e;
+        res = await api("/patang", body);
+      }
+      notify(res.message);
+      beep(660);
+      await refresh();
+      return true;
+    } catch (e) {
+      notify(e.message);
+      await refresh();
+      return false;
+    }
+  }
+  function soundToggle() {
+    try {
+      if (!sound) {
+        audio.current ??= new (
+          window.AudioContext || window.webkitAudioContext
+        )();
+        audio.current.resume();
+      }
+      tone.current = !sound;
+      mute(!sound);
+      beep(500);
+    } catch {
+      notify("Sound unavailable");
+    }
+  }
+  return (
+    <main className="pu">
+      <header className="pu-header">
+        <div className="pu-brand">
+          <i />
+          <div>
+            <strong>
+              <em>Patang</em> Udaan
+            </strong>
+            <small>BY STARPLAYERS</small>
+          </div>
+        </div>
+        <div className="pu-tools">
+          <b className="pu-wallet">
+            🪙 {s ? fmt(s.coins) : "…"} <small>{s?.unit}</small>
+          </b>
+          <button
+            className="pu-wide"
+            aria-label="Udaan verify karein"
+            onClick={() => open("fair")}
+          >
+            ⓘ
+          </button>
+          <button className="pu-wide" aria-label="Sound" onClick={soundToggle}>
+            {sound ? "♫" : "♩"}
+          </button>
+          <button aria-label="Game menu" onClick={() => open("menu")}>
+            ☰
+          </button>
+        </div>
+      </header>
+      {s ? (
+        <div className="pu-layout">
+          <Board s={s} />
+          <section className="pu-main">
+            <div className="pu-history">
+              <div>
+                {s.history.slice(0, 30).map((r) => (
+                  <span className={tint(r.x)} key={r.id}>
+                    {r.x.toFixed(2)}x
+                  </span>
+                ))}
+                {!s.history.length && <small>Pehli udaan</small>}
+              </div>
+              <button aria-label="Round history" onClick={() => open("fair")}>
+                ↺
+              </button>
+            </div>
+            <Stage snapshot={s} online={online} />
+            <div className="pu-panels">
+              {[0, 1].map((i) => (
+                <Panel
+                  key={i}
+                  index={i}
+                  s={s}
+                  online={online}
+                  submit={submit}
+                  modal={modal}
+                />
+              ))}
+            </div>
+            <footer className="pu-foot">
+              <span>
+                {s.unit === "coins"
+                  ? "Sirf virtual coins"
+                  : "StarPlayers wallet"}
+              </span>
+              <button onClick={() => open("fair")}>
+                Provably fair kaise kaam karta hai
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : (
+        <p className="pu-empty">Udaan se jud rahe hain…</p>
+      )}
+      {toast && (
+        <div role="status" className="pu-toast">
+          {toast}
+        </div>
+      )}
+      {modal && (
+        <div className="pu-backdrop" onClick={() => open("")}>
+          <section
+            className="pu-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Game options"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="pu-close"
+              autoFocus
+              aria-label="Close"
+              onClick={() => open("")}
+            >
+              ×
+            </button>
+            {modal === "fair" && s ? (
+              <Proofs s={s} seen={seen.current} />
+            ) : (
+              <>
+                <h2>Patang Udaan</h2>
+                <p>
+                  Dor katne se pehle cash out karein. Space se Patang 1 aur
+                  Shift + Space se Patang 2 ka action hota hai.
+                </p>
+                <button onClick={soundToggle}>
+                  Sound {sound ? "on" : "off"}
+                </button>
+                <button onClick={() => open("fair")}>
+                  Round history aur verification
+                </button>
+                <button onClick={onExit}>← StarPlayers lobby</button>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}

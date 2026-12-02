@@ -3,6 +3,7 @@ import { ADMIN_ROOT } from './adminNavigation.js';
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import './App.css';
+import './games/patang/tile.css';
 import { PracticePanel } from './PracticePanel.jsx';
 import AdminPortal from './AdminPortal.jsx';
 import { defaultBanners, bannerSrc } from './BannerManager.jsx';
@@ -20,6 +21,7 @@ import {
   refreshGameWallet,
 } from './practice.js';
 
+const PatangGame = lazy(() => import('./games/patang/PatangGame.jsx'));
 const AviatorGame = lazy(() => import('./games/aviator/AviatorGame.jsx'));
 const LudoGame = lazy(() => import('./games/ludo/LudoGame.jsx'));
 const SnakeGame = lazy(() => import('./games/Saanp-Seedhi/SnakeGame.jsx'));
@@ -399,6 +401,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
 
 const games = [
   ['Ludo', '/ludo', 'ludo'],
+  ['Patang Udaan', '/patang-udaan', 'patang'],
   ['Aviator', '/aviator', 'aviator'],
   ['Snakes and Ladders', '/saanp-seedhi', 'snake'],
   ['Matka', '/matka', 'matka'],
@@ -628,7 +631,8 @@ function GuestLobby() {
               onClick={play}
               aria-label={name + ' — sign in to play'}
             >
-              <img src={'/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+              <img src={key === 'patang' ? '/images/lobby-patang.png' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+              {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
               <span className="sp-game-state">🔒 ₹200+ deposit</span>
             </button>
           ))}
@@ -756,12 +760,13 @@ function Lobby({ player, onLogout, status, refresh }) {
             {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
             <div className="sp-section-head">
               <h2>All games</h2>
-              <span>4 games</span>
+              <span>{games.length} games</span>
             </div>
             <div className="sp-game-grid">
               {games.map(([name, route, key]) => (
                 <button key={key} className="sp-art sp-game" onClick={() => play(route, key)} aria-label={name}>
-                  <img src={'/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+                  <img src={key === 'patang' ? '/images/lobby-patang.png' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+                  {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
                   {!unlocked || !status?.settings?.games[key] ? (
                     <span className="sp-game-state">{!unlocked ? '🔒 ₹200+ deposit' : 'Paused'}</span>
                   ) : null}
@@ -862,7 +867,7 @@ function Game({ type, cashMode }) {
 
   return (
     <Suspense fallback={<GameFallback />}>
-      {type === 'aviator' ? (
+      {type === 'patang' ? <PatangGame onExit={exit} /> : type === 'aviator' ? (
         <AviatorGame key={String(cashMode)} cashMode={cashMode} walletCoins={coins} onWalletChange={update} onExit={exit} />
       ) : type === 'ludo' ? (
         <LudoGame onExit={exit} />
@@ -876,6 +881,7 @@ function Game({ type, cashMode }) {
 }
 
 function Gate({ type, status }) {
+  if (type === 'patang' && !status) return <GameFallback />;
   if (status) {
     return status.gameUnlocked && status.settings?.games?.[type] ? (
       <Game type={type} cashMode={status.cashMode} />
@@ -1003,6 +1009,7 @@ function Shell() {
         element={player ? <Navigate to="/" replace /> : <AuthPage key="signup" signup onLogin={login} />}
       />
       {[
+        ['/patang-udaan', 'patang'],
         ['/aviator', 'aviator'],
         ['/ludo', 'ludo'],
         ['/saanp-seedhi', 'snake'],

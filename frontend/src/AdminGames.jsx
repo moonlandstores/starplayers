@@ -7,6 +7,7 @@ import GameFeeSettings from './GameFeeSettings';
 
 const games=[
  {id:'ludo',name:'Ludo',description:'Local and online friends games'},
+ {id:'patang',name:'Patang Udaan',description:'Live kite flights'},
  {id:'aviator',name:'Aviator',description:'Practice flight rounds'},
  {id:'snake',name:'Snakes and Ladders',description:'Practice board games'},
  {id:'matka',name:'Matka',description:'Kalyan and Main Mumbai sample rounds'}
