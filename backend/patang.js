@@ -94,6 +94,7 @@ function createEngine(
           topX: [],
         });
     });
+    initialized = true;
   }
   async function action(id, cmd) {
     if (
@@ -118,6 +119,7 @@ function createEngine(
         ))
     )
       fail(400, "Amount 1–10,000 aur auto target 1.01–1000 rakhein");
+    await init();
     return store.tx(async (t) => {
       const receipt = "patangOps/" + mode + "_" + id + "_" + cmd.key;
       const [s, prior, user, wallet, config, ledger] = await Promise.all(
@@ -143,7 +145,7 @@ function createEngine(
       );
       if (prior) {
         if (prior.signature !== signature) fail(409, "Action ID already used");
-        return { message: prior.message };
+        return { message: prior.message, snapshot: snapshot(id, s, valueOf(wallet), ledger?.rows) };
       }
       if (
         !user ||
@@ -158,7 +160,7 @@ function createEngine(
       if (!r) fail(409, "Udaan badal gayi");
       const slot = id + "_" + cmd.panel,
         b = r.bets[slot];
-      let delta, response;
+      let delta, response, updatedRows = ledger?.rows;
       if (cmd.kind === "bet") {
         if (config?.games?.patang === false) fail(403, "Patang Udaan paused");
         if (r !== (p === "waiting" ? s.live : s.next) || b)
@@ -205,7 +207,7 @@ function createEngine(
               ...entry(id, b.ticket, r.id),
               kind: "refund",
             });
-          record(t, id, ledger, {
+          updatedRows = record(t, id, ledger, {
             ...publicBet(b),
             status: "cancelled",
             round: r.id,
@@ -224,7 +226,7 @@ function createEngine(
               multiplierHundredths: Math.round(x * 100),
             });
           delta = win(s, b, x);
-          record(t, id, ledger, { ...publicBet(b), round: r.id });
+          updatedRows = record(t, id, ledger, { ...publicBet(b), round: r.id });
           response = {
             message: "Cash out · " + delta + (cash ? " ₹" : " coins"),
           };
@@ -235,13 +237,16 @@ function createEngine(
           ...wallet,
           coins: money(valueOf(wallet) + delta),
         });
+      s.revision = (s.revision || 0) + 1;
       t.set(STATE, s);
       t.set(receipt, { ...response, signature });
-      return response;
+      return { ...response, snapshot: snapshot(id, s, money(valueOf(wallet) + delta), updatedRows) };
     });
   }
   function record(t, id, old, row) {
-    t.set(personal(id), { rows: [row, ...(old?.rows || [])].slice(0, 100) });
+    const rows = [row, ...(old?.rows || [])].slice(0, 100);
+    t.set(personal(id), { rows });
+    return rows;
   }
   function win(s, b, x) {
     Object.assign(b, { x, paid: money(b.amount * x), status: "won" });
@@ -298,7 +303,8 @@ function createEngine(
           bet.status = "lost";
         }
         record(t, bet.id, ledger, { ...publicBet(bet), round: v.live.id });
-        t.set(STATE, v);
+        v.revision = (v.revision || 0) + 1;
+      t.set(STATE, v);
       });
     }
     if (clock() >= cutAt(s) + CUT)
@@ -313,7 +319,8 @@ function createEngine(
         v.live = v.next;
         v.next = makeRound(v.live.id + 1);
         v.start = clock() + WAIT;
-        t.set(STATE, v);
+        v.revision = (v.revision || 0) + 1;
+      t.set(STATE, v);
       });
   }
   async function view(id) {
@@ -323,6 +330,9 @@ function createEngine(
       store.get(walletPath(id)),
       store.get(personal(id)),
     ]);
+    return snapshot(id, s, valueOf(w), l?.rows);
+  }
+  function snapshot(id, s, coins, personalRows) {
     const now = clock(),
       p = phase(s, now);
     const mine = (r) =>
@@ -346,13 +356,14 @@ function createEngine(
         0,
         100,
       ),
-      coins: valueOf(w),
+      coins,
+      revision: s.revision || 0,
       unit: cash ? "₹" : "coins",
       mine: mine(s.live),
       queued: mine(s.next),
       rows,
       players: new Set(Object.values(s.live.bets).map((b) => b.id)).size,
-      personal: l?.rows || [],
+      personal: personalRows || [],
       top: s.top,
       topX: s.topX || [],
     };
@@ -390,7 +401,6 @@ function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
     wrap(auth),
     rate(120, 60000),
     wrap(async (req, res) => {
-      await engine.view(req.player.id);
       const receipt = await engine.action(req.player.id, req.body || {});
       wake();
       res.json(receipt);

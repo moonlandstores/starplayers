@@ -12,13 +12,10 @@ function Panel({ index, s, online, submit, modal }) {
     [tab, setTab] = useState("Bet"),
     [target, setTarget] = useState("2.00");
   const [enabled, enable] = useState(false),
-    [auto, setAuto] = useState(false),
-    [limit, setLimit] = useState(""),
-    [floor, setFloor] = useState("");
+    [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false),
     [live, setLive] = useState(1);
   const last = useRef(0),
-    count = useRef(0),
     lock = useRef(false),
     button = useRef();
   const current = s.mine[index],
@@ -39,9 +36,9 @@ function Panel({ index, s, online, submit, modal }) {
       panel: index + 1,
       round: id,
       ticket: bet?.ticket,
-      minimum: automatic ? Number(floor || 0) : null,
+      minimum: null,
       amount: Number(amount),
-      target: enabled ? Number(target) : null,
+      target: tab === "Auto" && enabled ? Number(target) : null,
     });
     if (automatic && !ok) setAuto(false);
     lock.current = false;
@@ -59,19 +56,13 @@ function Panel({ index, s, online, submit, modal }) {
     )
       return;
     if (
-      (limit && count.current >= Number(limit)) ||
-      s.coins - Number(amount) < Number(floor || 0)
+      s.coins < Number(amount)
     ) {
       setAuto(false);
       return;
     }
     last.current = s.id;
-    act(true).then((ok) => {
-      if (ok) {
-        count.current++;
-        if (limit && count.current >= Number(limit)) setAuto(false);
-      }
-    });
+    act(true);
   }, [s, auto, online]);
   useEffect(() => {
     if (!active) return;
@@ -96,7 +87,7 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-  const label = active
+  const label = busy ? (kind === "cash" ? "Cash out ho raha hai…" : kind === "cancel" ? "Cancel ho raha hai…" : "Bet lag rahi hai…") : active
     ? "Cash Out"
     : bet
       ? "Cancel"
@@ -112,7 +103,7 @@ function Panel({ index, s, online, submit, modal }) {
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
-            <button key={v} aria-pressed={tab === v} onClick={() => setTab(v)}>
+            <button key={v} aria-pressed={tab === v} onClick={() => { setTab(v); if (v === "Bet") setAuto(false); }}>
               {v}
             </button>
           ))}
@@ -204,46 +195,22 @@ function Panel({ index, s, online, submit, modal }) {
               checked={enabled}
               onChange={(e) => enable(e.target.checked)}
             />{" "}
-            Auto utaaro at
+            Auto utaaro
           </label>
           <input
             aria-label="Auto multiplier"
+            inputMode="decimal"
             type="number"
             value={target}
             min="1.01"
             step=".01"
             onChange={(e) => setTarget(e.target.value)}
           />
-          <label>
-            Rounds ki limit
-            <input
-              type="number"
-              min="1"
-              placeholder="Koi limit nahi"
-              value={limit}
-              onChange={(e) => setLimit(e.target.value)}
-            />
-          </label>
-          <label>
-            Minimum balance
-            <input
-              type="number"
-              min="0"
-              placeholder="0"
-              value={floor}
-              onChange={(e) => setFloor(e.target.value)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={auto}
-              onChange={(e) => {
-                count.current = 0;
-                setAuto(e.target.checked);
-              }}
-            />{" "}
-            Auto Bet
+          <span aria-hidden="true">x</span>
+          <label className="pu-repeat">
+            <input type="checkbox" checked={auto}
+              onChange={(e) => { last.current = s.id; setAuto(e.target.checked); }} />
+            Repeat next rounds
           </label>
         </div>
       )}
@@ -454,12 +421,14 @@ export default function PatangGame({ onExit }) {
     o.start();
     o.stop(a.currentTime + 0.17);
   }
-  const refresh = useCallback(async () => {
-    const n = ++seq.current,
-      t = performance.now();
-    try {
-      const v = await api("/patang");
-      if (n <= applied.current || !mounted.current) return;
+  const latest = useRef(null);
+  const accept = useCallback((v,n,t) => {
+      if (!mounted.current) return;
+      const prev = latest.current;
+      if (prev && ((v.revision ?? 0) < (prev.revision ?? 0) ||
+          ((v.revision ?? 0) === (prev.revision ?? 0) &&
+          (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return;
+      latest.current = v;
       applied.current = n;
       v.anchor = (performance.now() + t) / 2;
       if (v.phase !== "cut") seen.current[v.id] ??= v.hash;
@@ -471,13 +440,20 @@ export default function PatangGame({ onExit }) {
       last.current = key;
       set(v);
       net(true);
+  }, []);
+  const refresh = useCallback(async () => {
+    const n = ++seq.current,
+      t = performance.now();
+    try {
+      const v = await api("/patang");
+      accept(v,n,t);
     } catch (e) {
       if (mounted.current && n === seq.current) {
         net(false);
         notify(e.message);
       }
     }
-  }, [notify]);
+  }, [notify,accept]);
   useEffect(() => {
     mounted.current = true;
     refresh();
@@ -521,15 +497,18 @@ export default function PatangGame({ onExit }) {
     const body = { ...cmd, key: crypto.randomUUID() };
     try {
       let res;
+      let sent = performance.now();
       try {
         res = await api("/patang", body);
       } catch (e) {
         if (e.status) throw e;
+        sent = performance.now();
         res = await api("/patang", body);
       }
       notify(res.message);
       beep(660);
-      await refresh();
+      if (res.snapshot) accept(res.snapshot, ++seq.current, sent);
+      else await refresh();
       return true;
     } catch (e) {
       notify(e.message);

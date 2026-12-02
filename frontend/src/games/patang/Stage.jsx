@@ -76,7 +76,7 @@ export default function Stage({ snapshot: s, online }) {
       frame,
       last = -1;
     const sprites = {
-      body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"), line: loadSprite("dor"),
+      body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"),
       spark: loadSprite("chamak"), pull: loadSprite("flyer-pull"), cut: loadSprite("flyer-cut")
     };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -105,9 +105,11 @@ export default function Stage({ snapshot: s, online }) {
       const flightMs = cut ? crossingTime(x) : Math.max(0, ms);
       const flight = flightPosition(flightMs);
       const sinceCut = cut ? Math.max(0, ms - flightMs) : 0;
-      const fall = Math.min(1.5, sinceCut / 1250);
-      const px = flight.x + .075 * fall;
-      let py = flight.y + .95 * fall * fall;
+      const fall = Math.min(1, sinceCut / 1950);
+      const flutter = reduced ? 0 : Math.sin(fall * Math.PI * 5) * Math.sin(Math.PI * fall);
+      const ground = .91;
+      const px = flight.x + .055 * fall + .043 * flutter;
+      let py = flight.y + (ground - flight.y) * fall ** 1.45;
       if (p === "waiting" && !reduced && ms > -1000 && ms < 0)
         py -= .018 * Math.sin(Math.PI * (1 + ms / 1000)) ** 2;
 
@@ -127,12 +129,36 @@ export default function Stage({ snapshot: s, online }) {
       const gripX = pullWidth * .42, gripY = -height * .65;
       const anchorX = feetX + gripX * Math.cos(lean) - gripY * Math.sin(lean);
       const anchorY = feetY + gripX * Math.sin(lean) + gripY * Math.cos(lean);
-      if (ready(sprites.line) && (!cut || sinceCut < 420)) {
-        const endX = flight.x * w, endY = cut ? flight.y * h : sy;
-        g.globalAlpha = cut ? 1 - sinceCut / 420 : 1;
-        g.drawImage(sprites.line, anchorX, endY, endX - anchorX, anchorY - endY);
-        g.globalAlpha = 1;
+      // Split the same sagging curve halfway, so both ends start at the cut.
+      const originalX = flight.x * w, originalY = flight.y * h;
+      const controlX = (anchorX + originalX) / 2;
+      const controlY = (anchorY + originalY) / 2 + .06 * h;
+      const ax = (anchorX + controlX) / 2, ay = (anchorY + controlY) / 2;
+      const bx = (originalX + controlX) / 2, by = (originalY + controlY) / 2;
+      const midX = (ax + bx) / 2, midY = (ay + by) / 2;
+      g.save();
+      g.strokeStyle = "rgba(255,232,187,.85)";
+      g.lineWidth = Math.max(1, Math.min(1.7, w / 650));
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(anchorX, anchorY);
+      if (!cut) {
+        g.quadraticCurveTo(controlX, controlY, sx, sy);
+      } else {
+        const slack = 1 - Math.exp(-sinceCut / 300);
+        const sway = reduced ? 0 : Math.sin(sinceCut / 140) * (1 - fall) * slack;
+        const handEndX = midX + (anchorX + .035*w - midX) * slack;
+        const handEndY = midY + (Math.min(.96*h, anchorY + .16*h) - midY) * slack;
+        g.quadraticCurveTo(ax + (anchorX - ax)*slack + sway*w*.012,
+          ay + (handEndY - ay)*slack, handEndX, handEndY);
+        g.moveTo(sx, sy);
+        const kiteEndY = Math.min(.98*h, sy + .15*h);
+        g.quadraticCurveTo(bx + (sx - bx)*slack, by + (kiteEndY - by)*slack,
+          midX + (sx - .04*w - midX)*slack - sway*w*.022,
+          midY + (kiteEndY - midY)*slack);
       }
+      g.stroke();
+      g.restore();
       if (ready(actor)) {
         const width = height * actor.naturalWidth / actor.naturalHeight;
         g.save();
@@ -147,8 +173,7 @@ export default function Stage({ snapshot: s, online }) {
         sy,
         size,
         0.12 +
-          0.09 * Math.sin(sec * 2) +
-          (cut ? sinceCut / 260 : 0),
+          (cut ? .52 * flutter + .78 * fall : 0.09 * Math.sin(sec * 2)),
         sec * 4,
       );
       if (p === "flying" && !reduced) {

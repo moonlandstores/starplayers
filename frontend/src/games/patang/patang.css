@@ -770,3 +770,37 @@
 }
 .pu-main { grid-template-columns: minmax(0, 1fr); }
 .pu-history, .pu-history > div { min-width: 0; }
+
+
+.pu-auto {
+  display: flex;
+  align-items: center;
+  gap: clamp(3px, 1vw, 8px);
+  font-size: clamp(10px, 2.8vw, 12px);
+}
+.pu-auto label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.pu-auto input:not([type="checkbox"]) { width: 4.6em; box-sizing: border-box; }
+.pu-auto .pu-repeat { margin-left: auto; }
+.pu-auto input[type="checkbox"] { margin: 0; }
+
+/* Each cloud is one fifth of the sky width. Wrap only once fully offscreen. */
+.pu-stage .pu-cloud {
+  display: block;
+  width: 20%;
+  left: 0;
+  right: auto;
+  animation: pu-sky-drift 42s linear -12s infinite;
+}
+.pu-stage .pu-cloud.c2 {
+  height: 7%;
+  animation-duration: 32s;
+  animation-delay: -23s;
+}
+@keyframes pu-sky-drift {
+  from { transform: translate3d(-105%, 0, 0); }
+  to { transform: translate3d(505%, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pu-stage .pu-cloud.c1 { left: 12%; }
+  .pu-stage .pu-cloud.c2 { left: 68%; }
+}
