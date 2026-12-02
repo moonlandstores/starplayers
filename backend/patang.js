@@ -339,7 +339,7 @@ function createEngine(
       await store.tx(async (t) => {
         const v = await t.get(STATE);
         if (
-          clock() < cutAt(v) + CUT ||
+          v.live.id !== s.live.id || clock() < cutAt(v) + CUT ||
           Object.values(v.live.bets).some((b) => b.status === "open")
         )
           return;
@@ -353,13 +353,23 @@ function createEngine(
     }
     return changed ? store.get(STATE) : s;
   }
+  // Timer and reconnects share a single in-flight settlement pass.
+  let settling;
+  function advance() {
+    if (!settling) settling = tick().finally(() => { settling = null; });
+    return settling;
+  }
   async function view(id) {
     await init();
-    const [s, w, l] = await Promise.all([
+    let [s, w, l] = await Promise.all([
       store.get(STATE),
       store.get(walletPath(id)),
       store.get(personal(id)),
     ]);
+    if (clock() >= cutAt(s) + CUT) {
+      s = await advance();
+      [w, l] = await Promise.all([store.get(walletPath(id)), store.get(personal(id))]);
+    }
     return snapshot(id, s, valueOf(w), l?.rows);
   }
   function snapshot(id, s, coins, personalRows, omitPersonal = false) {
@@ -383,6 +393,7 @@ function createEngine(
       now,
       start: s.start,
       phase: p,
+      nextRoundAt: p === "cut" ? cutAt(s) + CUT : null,
       crash: p === "cut" ? s.live.x : null,
       history: (p === "cut" ? [proof(s.live), ...s.history] : s.history).slice(
         0,
@@ -417,7 +428,7 @@ function createEngine(
       delay: next.length ? Math.min(...next) - now : 20,
     };
   }
-  return { action, tick, view, schedule, snapshot };
+  return { action, tick: advance, view, schedule, snapshot };
 }
 function install({ app, store, wrap, auth, patangActionSession = auth, rate, local, cashEnabled }) {
   const engine = createEngine(store, local, Date.now, round, cashEnabled);

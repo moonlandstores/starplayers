@@ -454,8 +454,14 @@ export default function PatangGame({ onExit }) {
     if (reading.current?.id === socketId) return reading.current.task;
     const n = ++seq.current, t = performance.now();
     const run = async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7000);
       try {
-        const v = await api("/patang" + (socketId ? "?socket="+encodeURIComponent(socketId) : ""));
+        const response = await fetch("/api/patang" + (socketId ? "?socket="+encodeURIComponent(socketId) : ""), {
+          credentials:"same-origin", cache:"no-store", signal:controller.signal
+        });
+        const v = await response.json();
+        if (!response.ok) throw Error(v.message || "Udaan se dobara jud rahe hain");
         if (!mounted.current) return;
         if (socketId === (socket?.id || "")) {
           fastSocket.current = v.socketActions === true;
@@ -468,6 +474,7 @@ export default function PatangGame({ onExit }) {
           subscribed.current=false; net(false);notify(e.message);
         }
       } finally {
+        clearTimeout(timeout);
         if(reading.current?.n === n) reading.current=null;
       }
     };
@@ -492,15 +499,25 @@ export default function PatangGame({ onExit }) {
           audio.round(frame.phase,frame.now-frame.start,true);
           last.current=phaseKey;
         }
-        if (!actions.current) refresh();
+        if (!actions.current || prev.id !== frame.id) refresh();
         return;
       }
       accept({...prev,...frame},++seq.current,performance.now());
     };
     socket.on("connect", watch);socket.on("disconnect",disconnected);socket.on("patang:table",table);
     refresh();
+    let lastRecovery = -Infinity;
     const t = setInterval(() => {
       if (document.hidden) return;
+      const v = latest.current;
+      const now = performance.now();
+      const serverNow = v ? v.now + now - v.anchor : 0;
+      if (v?.phase === "cut" && serverNow >= (v.nextRoundAt ?? v.now + 3000) + 350 &&
+          now - lastRecovery >= 2500) {
+        lastRecovery = now;
+        refresh();
+        return;
+      }
       const interval=subscribed.current && socket.connected ? 30000 : 2000;
       if(performance.now()-lastRead.current >= interval)refresh();
     },1000);
