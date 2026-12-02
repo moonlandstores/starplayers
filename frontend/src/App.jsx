@@ -931,11 +931,13 @@ function Shell() {
         setReady(true);
         try {
           await refresh();
-        } catch {}
+        } catch (e) {
+          if (active) setError(e.message || "Account status could not load.");
+        }
       })
       .catch((e) => {
         if (!active) return;
-        if (e.status !== 401 && e.status !== 408) setError(e.message);
+        if (e.status !== 401) setError(e.message);
         clearPlayer();
       })
       .finally(() => {
@@ -968,7 +970,7 @@ function Shell() {
     loadPlayer(u);
     setPlayer(u);
     connectSocket();
-    refresh().catch(() => {});
+    refresh().catch(e => setError(e.message || "Account status could not load."));
   };
 
   const logout = async () => {
@@ -994,6 +996,11 @@ function Shell() {
         <button onClick={() => location.reload()}>Retry</button>
       </div>
     );
+
+  // A missing access response is still loading, even when the session is valid.
+  if (player && !status) {
+    return <main className="sp-lobby" aria-busy="true"><p role="status">StarPlayers account load ho raha hai…</p></main>;
+  }
 
   return (
     <Routes>
