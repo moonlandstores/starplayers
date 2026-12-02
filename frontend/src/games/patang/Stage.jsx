@@ -74,7 +74,9 @@ export default function Stage({ snapshot: s, online }) {
     let w,
       h,
       frame,
-      last = -1;
+      last = -1,
+      lastHud = -Infinity,
+      lastPhase = "";
     const sprites = {
       body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"),
       spark: loadSprite("chamak"), pull: loadSprite("flyer-pull"), cut: loadSprite("flyer-cut")
@@ -187,6 +189,10 @@ export default function Stage({ snapshot: s, online }) {
           }
         }
       }
+      // Keep motion on requestAnimationFrame; text and tint need fewer DOM writes.
+      if (p === lastPhase && t - lastHud < 40) return;
+      lastPhase = p;
+      lastHud = t;
       const label =
         p === "waiting"
           ? Math.max(1, Math.ceil(-ms / 1000)) + "s"
@@ -194,7 +200,7 @@ export default function Stage({ snapshot: s, online }) {
       if (title.current.textContent !== label)
         title.current.textContent = label;
       night.current.style.opacity = Math.min(0.7, Math.log2(x) * 0.12);
-      meter.current.style.transform =
+      if (p === "waiting") meter.current.style.transform =
         "scaleX(" + Math.max(0, Math.min(1, 1 + ms / 6000)) + ")";
     }
     frame = requestAnimationFrame(draw);

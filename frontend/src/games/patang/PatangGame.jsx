@@ -3,6 +3,7 @@ import { api } from "../../practice";
 import { connectSocket } from "../../socket";
 import Stage, { elapsed, multiplier } from "./Stage";
 import "./patang.css";
+import { createPatangAudio } from "./patangAudio";
 
 const fmt = (n) =>
   Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -13,7 +14,7 @@ function Panel({ index, s, online, submit, modal }) {
     [target, setTarget] = useState("2.00");
   const [enabled, enable] = useState(false),
     [auto, setAuto] = useState(false);
-  const [busy, setBusy] = useState(false),
+  const [pending, setPending] = useState(null),
     [live, setLive] = useState(1);
   const last = useRef(0),
     lock = useRef(false),
@@ -29,7 +30,7 @@ function Panel({ index, s, online, submit, modal }) {
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    setBusy(true);
+    setPending({kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
       kind,
@@ -42,7 +43,7 @@ function Panel({ index, s, online, submit, modal }) {
     });
     if (automatic && !ok) setAuto(false);
     lock.current = false;
-    setBusy(false);
+    setPending(null);
     return ok;
   }
   useEffect(() => {
@@ -87,7 +88,7 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-  const label = busy ? (kind === "cash" ? "Cash out ho raha hai…" : kind === "cancel" ? "Cancel ho raha hai…" : "Bet lag rahi hai…") : active
+  const label = pending ? ({cash:"Cash Out",cancel:"Cancel",bet:pending.queued?"Agli udaan":"Patang Udao"}[pending.kind]) : active
     ? "Cash Out"
     : bet
       ? "Cancel"
@@ -95,11 +96,11 @@ function Panel({ index, s, online, submit, modal }) {
         ? "Patang Udao"
         : "Agli udaan";
   return (
-    <article className={"pu-panel " + (active ? "active" : "")}>
+    <article aria-busy={!!pending} className={"pu-panel " + (active ? "active" : "")}>
       <header>
         <b>
           PATANG {index + 1}
-          {active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+          {pending ? " · BHEJ RAHE HAIN" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
@@ -111,10 +112,10 @@ function Panel({ index, s, online, submit, modal }) {
       </header>
       <div className="pu-panel-grid">
         <div>
-          {bet ? (
+          {bet || pending?.kind === "bet" ? (
             <div className="pu-staked">
               <small>Bet</small>
-              <b>{units(bet.amount)}</b>
+              <b>{units(bet?.amount ?? pending.amount)}</b>
             </div>
           ) : (
             <div className="pu-step">
@@ -165,7 +166,8 @@ function Panel({ index, s, online, submit, modal }) {
         <button
           ref={button}
           className="pu-action"
-          disabled={busy || !online}
+          disabled={!!pending || !online}
+          style={pending ? {opacity:1, transform:"scale(.98)"} : undefined}
           onClick={() => act()}
         >
           <strong>{label}</strong>
@@ -390,44 +392,34 @@ function Board({ s }) {
   );
 }
 export default function PatangGame({ onExit }) {
+  const [audio] = useState(createPatangAudio);
   const [s, set] = useState(null),
     [online, net] = useState(false),
     [toast, say] = useState(""),
     [modal, open] = useState(""),
-    [sound, mute] = useState(false);
+    [sound, mute] = useState(audio.enabled);
   const seen = useRef({}),
     seq = useRef(0),
     applied = useRef(0),
     timer = useRef(),
     mounted = useRef(true),
-    audio = useRef(),
-    tone = useRef(false),
+
     last = useRef("");
   const notify = useCallback((msg) => {
     say(msg);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => say(""), 3500);
   }, []);
-  function beep(hz) {
-    if (!tone.current || !audio.current) return;
-    const a = audio.current,
-      o = a.createOscillator(),
-      g = a.createGain();
-    o.connect(g);
-    g.connect(a.destination);
-    o.frequency.value = hz;
-    g.gain.setValueAtTime(0.05, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.16);
-    o.start();
-    o.stop(a.currentTime + 0.17);
-  }
   const latest = useRef(null);
+  const reading = useRef(null), subscribed = useRef(false), actions = useRef(0);
+  const lastRead = useRef(0);
   const accept = useCallback((v,n,t) => {
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       const prev = latest.current;
       if (prev && ((v.revision ?? 0) < (prev.revision ?? 0) ||
           ((v.revision ?? 0) === (prev.revision ?? 0) &&
-          (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return;
+          (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return false;
+      if (!v.personal) v.personal = prev?.personal || [];
       latest.current = v;
       applied.current = n;
       v.anchor = (performance.now() + t) / 2;
@@ -435,39 +427,70 @@ export default function PatangGame({ onExit }) {
       seen.current[v.nextId] ??= v.nextHash;
       delete seen.current[v.id - 101];
       const key = v.id + v.phase;
-      if (last.current && key !== last.current)
-        beep(v.phase === "cut" ? 140 : 520);
+      audio.round(v.phase,elapsed(v),Boolean(last.current && key !== last.current));
       last.current = key;
       set(v);
       net(true);
-  }, []);
-  const refresh = useCallback(async () => {
-    const n = ++seq.current,
-      t = performance.now();
-    try {
-      const v = await api("/patang");
-      accept(v,n,t);
-    } catch (e) {
-      if (mounted.current && n === seq.current) {
-        net(false);
-        notify(e.message);
+      return true;
+  }, [audio]);
+  const refresh = useCallback(() => {
+    const socket = connectSocket(), socketId = socket?.id || "";
+    if (reading.current?.id === socketId) return reading.current.task;
+    const n = ++seq.current, t = performance.now();
+    const run = async () => {
+      try {
+        const v = await api("/patang" + (socketId ? "?socket="+encodeURIComponent(socketId) : ""));
+        if (!mounted.current) return;
+        if (socketId === (socket?.id || "")) {
+          subscribed.current = !!socketId && v.stream === true;
+          lastRead.current = performance.now();
+        }
+        accept(v,n,t);
+      } catch(e) {
+        if (mounted.current && n === seq.current) {
+          subscribed.current=false; net(false);notify(e.message);
+        }
+      } finally {
+        if(reading.current?.n === n) reading.current=null;
       }
-    }
+    };
+    const task = run();reading.current={id:socketId,n,task};return task;
   }, [notify,accept]);
   useEffect(() => {
     mounted.current = true;
+    const socket = connectSocket();
+    const watch = () => { subscribed.current=false;refresh(); };
+    const disconnected = () => { subscribed.current=false;lastRead.current=0; };
+    const table = frame => {
+      if (document.hidden || !mounted.current) return;
+      const prev=latest.current;
+      if (!prev || frame.revision < prev.revision) return;
+      if (frame.handStamp !== prev.handStamp) {
+        const phaseKey = frame.id + frame.phase;
+        if (last.current !== phaseKey && frame.now >= prev.now) {
+          audio.round(frame.phase,frame.now-frame.start,true);
+          last.current=phaseKey;
+        }
+        if (!actions.current) refresh();
+        return;
+      }
+      accept({...prev,...frame},++seq.current,performance.now());
+    };
+    socket.on("connect", watch);socket.on("disconnect",disconnected);socket.on("patang:table",table);
     refresh();
-    const socket = connectSocket(),
-      watch = () => {
-        socket.emit("patang:watch");
-        refresh();
-      };
-    socket.on("connect", watch);
-    if (socket.connected) watch();
-    socket.on("patang:refresh", refresh);
-    const t = setInterval(refresh, 1400);
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      const interval=subscribed.current && socket.connected ? 30000 : 2000;
+      if(performance.now()-lastRead.current >= interval)refresh();
+    },1000);
+    const breeze = setInterval(audio.sync,350);
+    const visibility = () => {audio.sync();if(!document.hidden)refresh();};
+    document.addEventListener("visibilitychange",visibility);
+    window.addEventListener("pointerdown",audio.unlock);
+    window.addEventListener("keydown",audio.unlock);
     const off = () => {
       net(false);
+      audio.round("offline",0,false);
       notify("Connection toot gaya");
     };
     window.addEventListener("offline", off);
@@ -478,12 +501,15 @@ export default function PatangGame({ onExit }) {
       clearInterval(t);
       clearTimeout(timer.current);
       socket.off("connect", watch);
-      socket.off("patang:refresh", refresh);
+      socket.off("disconnect",disconnected);socket.off("patang:table",table);
       socket.emit("patang:leave");
       window.removeEventListener("online", refresh);
       window.removeEventListener("offline", off);
-      audio.current?.close();
-      audio.current = null;
+      clearInterval(breeze);
+      document.removeEventListener("visibilitychange",visibility);
+      window.removeEventListener("pointerdown",audio.unlock);
+      window.removeEventListener("keydown",audio.unlock);
+      audio.close();
     };
   }, [refresh, notify]);
   useEffect(() => {
@@ -494,8 +520,10 @@ export default function PatangGame({ onExit }) {
     return () => window.removeEventListener("keydown", close);
   }, []);
   async function submit(cmd) {
-    const body = { ...cmd, key: crypto.randomUUID() };
+    actions.current++;
     try {
+      const body = { ...cmd, fast:true, key: crypto.randomUUID() };
+      audio.play("tap");
       let res;
       let sent = performance.now();
       try {
@@ -506,31 +534,20 @@ export default function PatangGame({ onExit }) {
         res = await api("/patang", body);
       }
       notify(res.message);
-      beep(660);
-      if (res.snapshot) accept(res.snapshot, ++seq.current, sent);
+      audio.play(cmd.kind);
+      if (res.snapshot) {
+        if (!accept(res.snapshot, ++seq.current, sent)) void refresh();
+      }
       else await refresh();
       return true;
     } catch (e) {
       notify(e.message);
-      await refresh();
+      audio.play("error");
+      void refresh();
       return false;
-    }
+    } finally { actions.current--; }
   }
-  function soundToggle() {
-    try {
-      if (!sound) {
-        audio.current ??= new (
-          window.AudioContext || window.webkitAudioContext
-        )();
-        audio.current.resume();
-      }
-      tone.current = !sound;
-      mute(!sound);
-      beep(500);
-    } catch {
-      notify("Sound unavailable");
-    }
-  }
+  function soundToggle() { mute(audio.toggle()); }
   return (
     <main className="pu">
       <header className="pu-header">

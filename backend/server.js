@@ -334,6 +334,10 @@ function firestoreStore() {
       db.runTransaction((t) =>
         fn({
           get: async (p) => (await t.get(db.doc(p))).data(),
+          getMany: async (paths) => {
+            const docs = await t.getAll(...paths.map(p => db.doc(p)));
+            return docs.map(doc => doc.data());
+          },
           set: (p, v) => t.set(db.doc(p), v),
           delete: (p) => t.delete(db.doc(p)),
         })

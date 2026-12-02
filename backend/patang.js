@@ -96,7 +96,7 @@ function createEngine(
     });
     initialized = true;
   }
-  async function action(id, cmd) {
+  async function action(id, cmd, compact = false) {
     if (
       ![1, 2].includes(cmd.panel) ||
       !Number.isSafeInteger(cmd.round) ||
@@ -120,18 +120,34 @@ function createEngine(
     )
       fail(400, "Amount 1–10,000 aur auto target 1.01–1000 rakhein");
     await init();
-    return store.tx(async (t) => {
+    return store.tx(async (transaction) => {
+      // Wallet helpers read these same records. Share the in-flight reads only
+      // within this transaction attempt, including Firestore retries.
+      const reads = new Map();
+      const t = {
+        get(path) {
+          if (!reads.has(path)) reads.set(path, transaction.get(path));
+          return reads.get(path);
+        },
+        set: (path, value) => transaction.set(path, value),
+      };
       const receipt = "patangOps/" + mode + "_" + id + "_" + cmd.key;
-      const [s, prior, user, wallet, config, ledger] = await Promise.all(
-        [
+      const paths = [
           STATE,
           receipt,
           "players/" + id,
           walletPath(id),
-          "settings/practice",
-          personal(id),
-        ].map((p) => t.get(p)),
-      );
+          cmd.kind === "bet" ? "settings/practice" : null,
+          compact && cmd.kind === "bet" ? null : personal(id),
+          ...(cash && /^[a-f0-9-]{36}$/i.test(cmd.kind === "bet" ? cmd.key : cmd.ticket)
+            ? [walletPath(id) + "/bets/patang:" + (cmd.kind === "bet" ? cmd.key : cmd.ticket)] : []),
+      ];
+      const required = paths.filter(Boolean);
+      const values = transaction.getMany
+        ? await transaction.getMany(required)
+        : await Promise.all(required.map(path => transaction.get(path)));
+      required.forEach((path,index) => reads.set(path,values[index]));
+      const [s, prior, user, wallet, config, ledger] = paths.map(path => reads.get(path));
       const signature = hash(
         JSON.stringify([
           cmd.kind,
@@ -145,7 +161,7 @@ function createEngine(
       );
       if (prior) {
         if (prior.signature !== signature) fail(409, "Action ID already used");
-        return { message: prior.message, snapshot: snapshot(id, s, valueOf(wallet), ledger?.rows) };
+        return { message: prior.message, snapshot: snapshot(id, s, valueOf(wallet), ledger?.rows, compact && cmd.kind === "bet") };
       }
       if (
         !user ||
@@ -240,7 +256,7 @@ function createEngine(
       s.revision = (s.revision || 0) + 1;
       t.set(STATE, s);
       t.set(receipt, { ...response, signature });
-      return { ...response, snapshot: snapshot(id, s, money(valueOf(wallet) + delta), updatedRows) };
+      return { ...response, snapshot: snapshot(id, s, money(valueOf(wallet) + delta), updatedRows, compact && cmd.kind === "bet") };
     });
   }
   function record(t, id, old, row) {
@@ -271,8 +287,10 @@ function createEngine(
   async function tick() {
     await init();
     let s = await store.get(STATE);
+    let changed = false;
     for (const [slot, b] of Object.entries(s.live.bets)) {
       if (!due(s, b, clock())) continue;
+      changed = true;
       await store.tx(async (t) => {
         const v = await t.get(STATE),
           bet = v.live.bets[slot];
@@ -307,7 +325,8 @@ function createEngine(
       t.set(STATE, v);
       });
     }
-    if (clock() >= cutAt(s) + CUT)
+    if (clock() >= cutAt(s) + CUT) {
+      changed = true;
       await store.tx(async (t) => {
         const v = await t.get(STATE);
         if (
@@ -322,6 +341,8 @@ function createEngine(
         v.revision = (v.revision || 0) + 1;
       t.set(STATE, v);
       });
+    }
+    return changed ? store.get(STATE) : s;
   }
   async function view(id) {
     await init();
@@ -332,7 +353,7 @@ function createEngine(
     ]);
     return snapshot(id, s, valueOf(w), l?.rows);
   }
-  function snapshot(id, s, coins, personalRows) {
+  function snapshot(id, s, coins, personalRows, omitPersonal = false) {
     const now = clock(),
       p = phase(s, now);
     const mine = (r) =>
@@ -340,6 +361,8 @@ function createEngine(
         const b = r.bets[id + "_" + i];
         return b ? { ...publicBet(b), ticket: b.ticket } : null;
       });
+    const currentHand = mine(s.live), nextHand = mine(s.next);
+    const handStamp = hash(JSON.stringify([currentHand, nextHand]));
     const rows = Object.values(s.live.bets)
       .map((b) => ({ ...publicBet(b), mine: b.id === id }))
       .sort((a, b) => Number(b.mine) - Number(a.mine));
@@ -359,18 +382,18 @@ function createEngine(
       coins,
       revision: s.revision || 0,
       unit: cash ? "₹" : "coins",
-      mine: mine(s.live),
-      queued: mine(s.next),
+      handStamp,
+      mine: currentHand,
+      queued: nextHand,
       rows,
       players: new Set(Object.values(s.live.bets).map((b) => b.id)).size,
-      personal: personalRows || [],
+      ...(omitPersonal ? {} : { personal: personalRows || [] }),
       top: s.top,
       topX: s.topX || [],
     };
   }
-  async function schedule() {
-    const s = await store.get(STATE),
-      now = clock(),
+  function schedule(s) {
+    const now = clock(),
       p = phase(s, now);
     const next = [
       s.start,
@@ -381,19 +404,23 @@ function createEngine(
         .map((b) => s.start + Math.ceil(atX(b.target))),
     ].filter((x) => x > now);
     return {
-      key: s.live.id + "-" + p,
+      key: s.live.id + "-" + p + "-" + (s.revision || 0),
       delay: Math.min(5000, ...next.map((x) => x - now)),
     };
   }
-  return { action, tick, view, schedule };
+  return { action, tick, view, schedule, snapshot };
 }
 function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
   const engine = createEngine(store, local, Date.now, round, cashEnabled);
+  let bindStream = () => false;
   app.get(
     "/api/patang",
     wrap(auth),
     rate(300, 60000),
-    wrap(async (req, res) => res.json(await engine.view(req.player.id))),
+    wrap(async (req, res) => {
+      const stream = bindStream(req);
+      res.json({...await engine.view(req.player.id), stream});
+    }),
   );
   let wake = () => {};
   app.post(
@@ -401,16 +428,39 @@ function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
     wrap(auth),
     rate(120, 60000),
     wrap(async (req, res) => {
-      const receipt = await engine.action(req.player.id, req.body || {});
+      const receipt = await engine.action(req.player.id, req.body || {}, req.body?.fast === true);
       wake();
       res.json(receipt);
     }),
   );
   app.locals.startPatang = (io) => {
-    io.on("connection", (socket) => {
-      socket.on("patang:watch", () => socket.join("patang"));
-      socket.on("patang:leave", () => socket.leave("patang"));
+    // An authenticated HTTP snapshot leases the matching browser socket.
+    // Wire events carry table data and a hand digest, never tickets or balances.
+    const watchers = new Map();
+    bindStream = req => {
+      const socket = io.sockets.sockets.get(req.query.socket);
+      if (!socket || !req.sessionToken) return false;
+      const cookies = (socket.handshake.headers.cookie || "").split(";").map(v => v.trim());
+      if (!cookies.includes("starplayers_session=" + req.sessionToken)) return false;
+      watchers.set(socket.id, {socket, id:req.player.id, expires:Date.now()+45000});
+      return true;
+    };
+    io.on("connection", socket => {
+      socket.on("patang:watch", () => socket.join("patang-legacy"));
+      socket.on("patang:leave", () => { watchers.delete(socket.id);socket.leave("patang-legacy"); });
+      socket.once("disconnect", () => watchers.delete(socket.id));
     });
+    function publish(state) {
+      const frames = new Map();
+      for (const [key, watcher] of watchers) {
+        if (watcher.expires <= Date.now()) { watchers.delete(key); continue; }
+        if (!frames.has(watcher.id)) {
+          const {coins, personal, mine, queued, ...frame} = engine.snapshot(watcher.id, state);
+          frames.set(watcher.id, frame);
+        }
+        watcher.socket.emit("patang:table", frames.get(watcher.id));
+      }
+    }
     let timer,
       running = false,
       dirty = false,
@@ -425,11 +475,13 @@ function install({ app, store, wrap, auth, rate, local, cashEnabled }) {
       running = true;
       let delay = 1000;
       try {
-        await engine.tick();
-        const next = await engine.schedule();
+        const state = await engine.tick();
+        const next = engine.schedule(state);
         delay = next.delay;
-        if (previous !== next.key || dirty)
-          io.to("patang").emit("patang:refresh");
+        if (previous !== next.key) {
+          publish(state);
+          io.to("patang-legacy").emit("patang:refresh");
+        }
         previous = next.key;
       } catch (e) {
         console.error("Patang tick:", e.message);

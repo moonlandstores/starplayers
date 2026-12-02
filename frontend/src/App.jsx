@@ -631,7 +631,7 @@ function GuestLobby() {
               onClick={play}
               aria-label={name + ' — sign in to play'}
             >
-              <img src={key === 'patang' ? '/images/lobby-patang.png' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+              <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
               {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
               <span className="sp-game-state">🔒 ₹200+ deposit</span>
             </button>
@@ -765,7 +765,7 @@ function Lobby({ player, onLogout, status, refresh }) {
             <div className="sp-game-grid">
               {games.map(([name, route, key]) => (
                 <button key={key} className="sp-art sp-game" onClick={() => play(route, key)} aria-label={name}>
-                  <img src={key === 'patang' ? '/images/lobby-patang.png' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+                  <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
                   {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
                   {!unlocked || !status?.settings?.games[key] ? (
                     <span className="sp-game-state">{!unlocked ? '🔒 ₹200+ deposit' : 'Paused'}</span>
