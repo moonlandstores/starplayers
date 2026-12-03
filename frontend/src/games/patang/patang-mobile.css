@@ -1,0 +1,64 @@
+.pu-panel-result:empty { display: none; }
+
+@media (max-width: 760px) {
+  .pu .pu-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 2.35rem 6rem 2.25rem;
+    align-content: start;
+    gap: .35rem;
+    padding: .65rem .7rem;
+    border-width: 2px;
+    min-width: 0;
+  }
+  .pu .pu-panel > header {
+    grid-area: 1 / 1;
+    width: 100%;
+    min-width: 0;
+    gap: .3rem;
+  }
+  .pu .pu-panel header .pu-switch { display: flex; flex: none; }
+  .pu .pu-panel .pu-panel-grid {
+    grid-area: 2 / 1;
+    margin: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    align-items: stretch;
+  }
+  .pu .pu-panel .pu-panel-grid .pu-action {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+  .pu .pu-panel .pu-staked {
+    min-height: 38px;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    background: var(--well);
+  }
+  .pu .pu-panel .pu-staked small { display: inline; }
+  .pu .pu-panel .pu-panel-result {
+    grid-area: 3 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem;
+    min-width: 0;
+  }
+  .pu .pu-panel .pu-panel-result > button,
+  .pu .pu-panel .pu-panel-result > small { margin: 0 !important; }
+  .pu .pu-panel[data-mode="Auto"] .pu-amount-controls { visibility: hidden; }
+  .pu .pu-panel .pu-auto {
+    grid-area: 2 / 1;
+    z-index: 1;
+    align-self: center;
+    width: calc((100% - 9px) / 2.08);
+    margin: 0;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: .15rem .25rem;
+    font-size: .75rem;
+  }
+  .pu .pu-auto label { grid-column: 1 / -1; }
+  .pu .pu-auto input[type="number"] { padding: 2px 5px; font-size: 16px; }
+}

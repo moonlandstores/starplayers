@@ -3,10 +3,12 @@ import { api } from "../../practice";
 import { connectSocket } from "../../socket";
 import Stage, { elapsed, multiplier } from "./Stage";
 import "./patang.css";
+import "./patang-mobile.css";
 import { createPatangAudio } from "./patangAudio";
 
 const fmt = (n) =>
   Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const inr = n => "₹" + fmt(n);
 const tint = (x) => (x >= 10 ? "pink" : x >= 2 ? "gold" : "blue");
 function Panel({ index, s, online, submit, modal }) {
   const [amount, setAmount] = useState("100"),
@@ -29,7 +31,7 @@ function Panel({ index, s, online, submit, modal }) {
   const exiting = pending?.kind === "cash" && pending.round === s.id && !won;
   const showExit = exiting || (won && !queued && (!pending || pending.kind === "cash"));
   const kind = active ? "cash" : bet ? "cancel" : "bet";
-  const units = (n) => (s.unit === "₹" ? "₹" + fmt(n) : fmt(n) + " coins");
+  const units = inr;
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
@@ -101,7 +103,7 @@ function Panel({ index, s, online, submit, modal }) {
         ? "Patang Udao"
         : "Agli udaan";
   return (
-    <article aria-busy={!!pending} className={"pu-panel " + (active ? "active" : "")}>
+    <article data-mode={tab} aria-busy={!!pending} className={"pu-panel " + (active ? "active" : "")}>
       <header>
         <b>
           PATANG {index + 1}
@@ -116,10 +118,10 @@ function Panel({ index, s, online, submit, modal }) {
         </div>
       </header>
       <div className="pu-panel-grid">
-        <div>
+        <div className="pu-amount-controls">
           {bet || pending?.kind === "bet" ? (
             <div className="pu-staked">
-              <small>Bet</small>
+              <small>Bet ₹</small>
               <b>{units(bet?.amount ?? pending.amount)}</b>
             </div>
           ) : (
@@ -133,7 +135,7 @@ function Panel({ index, s, online, submit, modal }) {
                 −
               </button>
               <input
-                aria-label={"Patang " + (index + 1) + " amount"}
+                aria-label={"Patang " + (index + 1) + " amount in INR"}
                 type="number"
                 min="1"
                 max="10000"
@@ -185,6 +187,7 @@ function Panel({ index, s, online, submit, modal }) {
           </small>
         </button>
       </div>
+      <div className="pu-panel-result">
       {exiting && <small className="pu-status" role="status">Wallet sync…</small>}
       {showExit && won && <button type="button" ref={button} disabled={!online}
         onClick={() => act()} style={{marginTop:6}}>Agli udaan</button>}
@@ -197,6 +200,7 @@ function Panel({ index, s, online, submit, modal }) {
               : ""}
         </small>
       )}
+      </div>
       {tab === "Auto" && (
         <div className="pu-auto">
           <label>
@@ -333,7 +337,7 @@ function Board({ s }) {
         </div>
         <div>
           <b>{fmt(s.rows.reduce((n, b) => n + b.paid, 0))}</b>
-          <small>kul jeet</small>
+          <small>kul jeet · INR</small>
         </div>
       </div>
       {tab === "Top" && (
@@ -344,9 +348,9 @@ function Board({ s }) {
       <div className="pu-table">
         <div className="pu-row head">
           <span>{tab === "Meri bets" ? "UDAAN" : "KHILADI"}</span>
-          <span>BET</span>
+          <span>BET ₹</span>
           <span>X</span>
-          <span>JEET</span>
+          <span>JEET ₹</span>
         </div>
         {rows.map((r, i) => (
           <div
@@ -591,7 +595,7 @@ export default function PatangGame({ onExit }) {
         sent = performance.now();
         res = await api("/patang", body);
       }
-      notify(res.message);
+      notify(res.message.replace(/([\d,.]+) coins?\b/gi, "₹$1"));
       audio.play(cmd.kind);
       if (res.snapshot) {
         if (!accept(res.snapshot, ++seq.current, sent) && latest.current?.handStamp !== res.snapshot.handStamp) void refresh();
@@ -620,7 +624,7 @@ export default function PatangGame({ onExit }) {
         </div>
         <div className="pu-tools">
           <b className="pu-wallet">
-            🪙 {s ? fmt(s.coins) : "…"} <small>{s?.unit}</small>
+            {s ? inr(s.coins) : "…"} <small>INR</small>
           </b>
           <button
             className="pu-wide"
@@ -669,9 +673,7 @@ export default function PatangGame({ onExit }) {
             </div>
             <footer className="pu-foot">
               <span>
-                {s.unit === "coins"
-                  ? "Sirf virtual coins"
-                  : "StarPlayers wallet"}
+                {s.unit === "coins" ? "Practice wallet · INR" : "StarPlayers wallet · INR"}
               </span>
               <button onClick={() => open("fair")}>
                 Provably fair kaise kaam karta hai
