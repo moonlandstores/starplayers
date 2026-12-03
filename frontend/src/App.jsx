@@ -1,4 +1,3 @@
-import AccessPanel from './AccessPanel';
 import { ADMIN_ROOT } from './adminNavigation.js';
 import {CashDeposits} from './AdminDesk.jsx';
 import BankWithdrawal from './BankWithdrawal.jsx';
@@ -165,14 +164,8 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
   const [message, setMessage] = useState('');
   const [referrerId, setReferrerId] = useState(() => new URLSearchParams(location.search).get('ref') || '');
   const navigate = useNavigate();
-  const [minPassword, setMinPassword] = useState(12);
+  const minPassword = 6;
   const [showPassword, setShowPassword] = useState(false);
-
-  useEffect(() => {
-    withTimeout(api('/health'), 5000)
-      .then((r) => setMinPassword(r.minPasswordLength === 6 ? 6 : 12))
-      .catch(() => {});
-  }, []);
 
   const [link] = useState(() => new URLSearchParams(location.hash.slice(1)));
 
@@ -344,7 +337,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 minLength={mode === 'reset' ? minPassword : undefined}
-                maxLength={128}
+                
               />
               <button
                 type="button"
@@ -380,7 +373,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
               onChange={(e) => setConfirm(e.target.value)}
               required
               minLength={minPassword}
-              maxLength={128}
+              
             />
           )}
           <button style={action} disabled={busy}>
@@ -653,7 +646,7 @@ function GuestLobby() {
             >
               <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
               {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
-              <span className="sp-game-state">🔒 ₹200+ deposit</span>
+              <span className="sp-game-state">🔒 Locked</span>
             </button>
           ))}
         </div>
@@ -750,7 +743,8 @@ function Lobby({ player, onLogout, status, refresh }) {
 
   const play = (route, key) => {
     if (!unlocked) {
-      document.getElementById('game-deposit-heading')?.focus();
+      go('wallet');
+      setNotice('Games unlock honge jab admin ₹200 ya zyada ki deposit UTR approve karega.');
       return;
     }
     if (!status?.settings?.games?.[key]) {
@@ -780,7 +774,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         </div>
       )}
       <div className="sp-lobby-content">
-        {status && !status.cashMode && !unlocked && <AccessPanel status={status} refresh={refresh} />}
+        {page==='wallet' && notice && !unlocked && <p role="status" className="sp-message">{notice}</p>}
         {['home', 'games'].includes(page) ? (
           <>
             {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
@@ -794,7 +788,7 @@ function Lobby({ player, onLogout, status, refresh }) {
                   <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
                   {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
                   {!unlocked || !status?.settings?.games[key] ? (
-                    <span className="sp-game-state">{!unlocked ? '🔒 ₹200+ deposit' : 'Paused'}</span>
+                    <span className="sp-game-state">{!unlocked ? '🔒 Locked' : 'Paused'}</span>
                   ) : null}
                 </button>
               ))}

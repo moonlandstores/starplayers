@@ -371,7 +371,7 @@ function createApp({
   localReset = false,
   dist = path.resolve(__dirname, '../frontend/dist'),
 }) {
-  const minPasswordLength = localReset ? 6 : 12;
+  const minPasswordLength = 6;
   const app = express();
   app.disable('x-powered-by');
   if (secure) app.set('trust proxy', 1);
@@ -511,8 +511,7 @@ function createApp({
         !identifier ||
         identifier.length > 254 ||
         typeof password !== 'string' ||
-        password.length < 1 ||
-        password.length > 128
+        password.length < 1
       ) {
         throw fail(401, 'Invalid admin credentials');
       }
@@ -653,10 +652,9 @@ function createApp({
         typeof token !== 'string' ||
         !/^[A-Za-z0-9_-]{43}$/.test(token) ||
         typeof password !== 'string' ||
-        password.length < minPasswordLength ||
-        password.length > 128
+        password.length < minPasswordLength
       ) {
-        throw fail(400, `Invalid link or password. Use ${minPasswordLength}â€“128 characters.`);
+        throw fail(400, `Invalid link or password. Use at least ${minPasswordLength} characters.`);
       }
       const digest = await passwordHash(password);
       await store.tx(async (t) => {
@@ -684,7 +682,7 @@ function createApp({
     wrap(async (req, res) => {
       const identifier = String(req.body.username || '').trim();
       const password = req.body.password;
-      if (typeof password !== 'string' || password.length > 128 || identifier.length > 254) {
+      if (typeof password !== 'string' || identifier.length > 254) {
         throw fail(401, 'Invalid login or password.');
       }
       let id = idOf(identifier);

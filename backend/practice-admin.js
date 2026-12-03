@@ -4,7 +4,7 @@ const crypto=require('node:crypto');
 const {isOwner}=require('./owner-auth');
 const {balancePath,balanceOf}=require('./game-wallet');
 const games=['ludo','aviator','snake','matka','patang'];
-const defaults={minimum:300,reward:150,referrals:true,games:Object.fromEntries(games.map(x=>[x,true]))};
+const defaults={minimum:200,reward:150,referrals:true,games:Object.fromEntries(games.map(x=>[x,true]))};
 const paymentDefaults={holder:'StarPlayers',alias:'starplayers@upi',scanner:'gold',scannerImage:'',enabled:true};
 const configPath='settings/practice', paymentPath='settings/testPayment';
 const playerPath=id=>`players/${id}`;
@@ -16,7 +16,7 @@ const validScannerImage=x=>typeof x==='string'&&x.length<=1500000&&(x===''||/^da
 const totals=u=>({matkaPoints:u.matkaPoints||0,topups:u.topups||0,bonus:u.bonus||0,adjustments:u.adjustments||0,activated:!!u.activated,qualified:!!u.qualified,referralsEarned:u.referralsEarned||0,referrerId:u.referrerId||null,suspended:!!u.suspended});
 async function settings(store) {
  const saved=await store.get(configPath);
- return {...defaults,...saved,games:{...defaults.games,...saved?.games}};
+ return {...defaults,...saved,minimum:200,games:{...defaults.games,...saved?.games}};
 }
 const paymentSettings=async s=>({...paymentDefaults,...await s.get(paymentPath)});
 const event=(t,id,type,amount,details={})=>t.set(`practiceEvents/${id}`,{type,amount,at:Date.now(),...details});
@@ -60,10 +60,11 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  app.get('/api/practice/deposits',aut,wrap(async(req,res)=>{const [requests,payment]=await Promise.all([store.list('testDeposits',{field:'playerId',value:req.player.id,limit:100,sort:'at'}),paymentSettings(store)]);res.json({requests,payment});}));
  app.post('/api/practice/topup',aut,wrap(async()=>{throw fail(410,'Use the test request form; admin approval is required.');}));
  app.post('/api/practice/deposits',aut,rate(30,60000),wrap(async(req,res)=>{
+  if(cashEnabled)throw fail(409,'Use the cash wallet deposit form');
   const {amount,method,reference}=req.body;
-  if(!Number.isSafeInteger(amount)||amount<1||amount>100000||!['google-pay-test','phonepe-test'].includes(method)||typeof reference!=='string'||!/^TEST-\d{12}$/.test(reference))throw fail(400,'Enter test credits and a synthetic reference: TEST- followed by 12 digits. Do not enter a real UTR.');
-  const id=req.player.id, key=reference, p=`testDeposits/${key}`;
-  const result=await store.tx(async t=>{const [u,prior,c,pay]=await Promise.all([t.get(playerPath(id)),t.get(p),settings(t),paymentSettings(t)]);if(!u?.password||u.suspended)throw fail(403,'Account unavailable');if(prior){if(prior.playerId===id&&prior.amount===amount&&prior.method===method)return {id:key,state:prior.state,duplicate:true};throw fail(409,'Test reference already used');}if(!pay.enabled)throw fail(409,'Test requests paused');if(amount<c.minimum)throw fail(400,`Minimum test request is ${c.minimum} credits.`);t.set(p,{id:key,playerId:id,amount,method,reference,state:'pending',at:Date.now(),alias:pay.alias,holder:pay.holder});return {id:key,state:'pending'};});res.json(result);
+  if(!Number.isSafeInteger(amount)||amount<200||!Number.isSafeInteger(amount*100)||!['google-pay-test','phonepe-test'].includes(method)||typeof reference!=='string'||!/^\d{12}$/.test(reference))throw fail(400,'Enter ₹200 or more and a 12-digit UTR.');
+  const id=req.player.id,key='UPI-'+reference,p='testDeposits/'+key;
+  const result=await store.tx(async t=>{const [u,prior,c,pay]=await Promise.all([t.get(playerPath(id)),t.get(p),settings(t),paymentSettings(t)]);if(!u?.password||u.suspended||u.archived)throw fail(403,'Account unavailable');if(prior){if(prior.playerId===id&&prior.amount===amount)return {id:key,state:prior.state,duplicate:true};throw fail(409,'Test reference already used');}if(!pay.enabled)throw fail(409,'Test requests paused');if(amount<c.minimum)throw fail(400,`Minimum test request is ${c.minimum} credits.`);t.set(p,{id:key,playerId:id,amount,method,reference,state:'pending',at:Date.now(),alias:pay.alias,holder:pay.holder});return {id:key,state:'pending'};});res.json(result);
  }));
  app.get('/api/admin/session',staffAuth,adm,(req,res)=>res.json({role:role(req.player)}));
  app.get('/api/admin/dashboard',staffAuth,adm,wrap(async(req,res)=>{
@@ -76,28 +77,29 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
   res.json({players:rows,events,audit:auditRows,settings:full?c:null,gameAvailability:c.games,cashWithdrawalsEnabled:cashEnabled,deposits,withdrawals,pending:{deposits:pending[0],withdrawals:pending[1]},manualAddedCount,payment,localUserEdit:localReset,playerManagement:full,role:role(req.player),localReset:localReset&&full,limits:{players:200,events:200,audit:100,deposits:200}});
  }));
  app.post('/api/admin/deposit',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
-  const {id,decision}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^TEST-\d{12}$/.test(id)||!['approved','rejected'].includes(decision)||decision==='rejected'&&!reason)throw fail(400,'Choose a decision and provide a rejection reason.');
+  const {id,decision}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^(?:UPI|TEST)-\d{12}$/.test(id)||!['approved','rejected'].includes(decision)||decision==='rejected'&&!reason)throw fail(400,'Choose a decision and provide a rejection reason.');
   const result=await store.tx(async t=>{const p=`testDeposits/${id}`,d=await t.get(p);if(!d)throw fail(404,'Test request not found');if(d.state!=='pending'){if(d.state===decision)return {duplicate:true,state:d.state};throw fail(409,'Decision already recorded');}const actor=isOwner(req.player)?req.player:await t.get(playerPath(req.player.id));if(!isAdmin(actor))throw fail(403,'Admin access required');if(d.playerId===actor.id)throw fail(403,'Another admin must review your own request');let awarded=0;
    if (decision === 'approved') {
      const [u,c] = await Promise.all([t.get(playerPath(d.playerId)),settings(t)]);
      if (!u?.password || u.suspended || u.archived) throw fail(409,'Player unavailable');
-     if (!Number.isSafeInteger(d.amount) || d.amount < c.minimum || d.amount > 100000)
+     if (!Number.isSafeInteger(d.amount) || d.amount < (id.startsWith('TEST-')?1:200) || !Number.isSafeInteger(d.amount*100))
        throw fail(409,'Invalid deposit amount; review the request.');
      const ref = u.referrerId && u.referrerId !== u.id ? await t.get(playerPath(u.referrerId)) : null;
-     const award = u.accessPolicy !== 2 && !u.qualified && c.referrals && ref?.password && !ref.suspended && !ref.archived;
-     awarded = award ? c.reward : 0;
+     const award = !u.firstGameDeposit && !u.freeWelcomeAt && !u.qualified && c.referrals && ref?.password && !ref.suspended && !ref.archived;
+     awarded = award ? (u.accessPolicy===2?150:c.reward) : 0;
      // The legacy client applies its cumulative grants locally. Shared accounts
      // read the game wallet directly and need a credit in this transaction.
      const shared = player => localReset || player.accessPolicy === 2 || player.firstGameDeposit || player.freeReferralCoins;
      const payeeWallet = shared(u) ? balancePath(u.id) : null;
      const refWallet = award && shared(ref) ? balancePath(ref.id) : null;
      const [payee, sponsor] = await Promise.all([payeeWallet && t.get(payeeWallet), refWallet && t.get(refWallet)]);
+     if(payeeWallet&&!Number.isSafeInteger(Math.round(balanceOf(payee)*100)+(d.amount+awarded)*100))throw fail(409,'Wallet amount is too large');
      if (payeeWallet) t.set(payeeWallet,{...payee,coins:Math.round((balanceOf(payee)+d.amount+awarded)*100)/100});
      if (refWallet) t.set(refWallet,{...sponsor,coins:Math.round((balanceOf(sponsor)+awarded)*100)/100});
-     t.set(playerPath(u.id),{...u,topups:(u.topups||0)+d.amount,activated:true,qualified:true,bonus:(u.bonus||0)+awarded});
+     t.set(playerPath(u.id),{...u,...(d.amount>=200?{accessGrant:'deposit',freeGameUnlocked:true,...(shared(u)?{firstGameDeposit:u.firstGameDeposit||id}:{}),freeInviteBonus:(u.freeInviteBonus||0)+awarded}:{}),topups:(u.topups||0)+d.amount,activated:true,qualified:true,bonus:(u.bonus||0)+awarded});
      event(t,id+'_topup','test_topup',d.amount,{playerId:u.id});
      if (award) {
-       t.set(playerPath(ref.id),{...ref,bonus:(ref.bonus||0)+awarded,referralsEarned:(ref.referralsEarned||0)+1});
+       t.set(playerPath(ref.id),{...ref,...(refWallet?{freeReferralsEarned:(ref.freeReferralsEarned||0)+1,freeReferralCoins:(ref.freeReferralCoins||0)+awarded}:{}),bonus:(ref.bonus||0)+awarded,referralsEarned:(ref.referralsEarned||0)+1});
        event(t,id+'_new','invitee_bonus',awarded,{playerId:u.id});
        event(t,id+'_ref','referrer_bonus',awarded,{playerId:ref.id});
      }
@@ -123,7 +125,7 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  app.post('/api/admin/settings',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const {minimum,reward,referrals,games:flags}=req.body;if(!Number.isSafeInteger(minimum)||minimum<1||minimum>100000||!Number.isSafeInteger(reward)||reward<0||reward>100000||typeof referrals!=='boolean'||(flags!==undefined&&(!flags||!games.every(g=>typeof flags[g]==='boolean'))))throw fail(400,'Invalid settings');const c=await store.tx(async t=>{const current=await settings(t);const next={minimum,reward,referrals,games:flags===undefined?current.games:Object.fromEntries(games.map(g=>[g,flags[g]]))};t.set(configPath,next);audit(t,req.player.id,'settings_updated',{settings:next});return next;});res.json(c);}));
  app.post('/api/admin/player',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),suspended=req.body.suspended;if(!validId(id)||typeof suspended!=='boolean'||id===req.player.id)throw fail(400,'Invalid target');await store.tx(async t=>{const u=await t.get(playerPath(id));if(!u||u.archived)throw fail(404,'Player not found');if(allow.has(u.email)||u.staffRole==='admin')throw fail(403,'Revoke delegated admin role before suspending');t.set(playerPath(id),{...u,suspended,version:(u.version||0)+1});audit(t,req.player.id,suspended?'suspended':'restored',{target:id});});res.json({ok:true});}));
  app.post('/api/admin/role',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),r=req.body.role;if(!validId(id)||!['player','admin'].includes(r))throw fail(400,'Invalid role');await store.tx(async t=>{const u=await t.get(playerPath(id));if(!u?.password||u.suspended||allow.has(u.email))throw fail(409,'Cannot change this account role');t.set(playerPath(id),{...u,staffRole:r,version:(u.version||0)+1});audit(t,req.player.id,'role_updated',{target:id,role:r});});res.json({ok:true});}));
- app.post('/api/admin/credits',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),{amount,requestId}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(!validId(id)||!Number.isSafeInteger(amount)||amount<1||amount>100000||!reason||typeof requestId!=='string'||! /^[a-zA-Z0-9_-]{16,80}$/.test(requestId))throw fail(400,'Enter test credits, reason and unique request ID');const op=`adjust_${req.player.id}_${requestId}`;await store.tx(async t=>{const [u,prior]=await Promise.all([t.get(playerPath(id)),t.get(`practiceOps/${op}`)]);if(prior){if(prior.id!==id||prior.amount!==amount||prior.reason!==reason)throw fail(409,'Request already used');return;}if(!u?.password||u.suspended)throw fail(409,'Player unavailable');t.set(playerPath(id),{...u,adjustments:(u.adjustments||0)+amount});t.set(`practiceOps/${op}`,{id,amount,reason});event(t,op,'admin_test_credit',amount,{playerId:id,reason});audit(t,req.player.id,'test_credit_adjustment',{target:id,amount,reason});});res.json({ok:true});}));
+ app.post('/api/admin/credits',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),{amount,requestId}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(!validId(id)||!Number.isSafeInteger(amount)||amount<1||amount>100000||!reason||typeof requestId!=='string'||! /^[a-zA-Z0-9_-]{16,80}$/.test(requestId))throw fail(400,'Enter test credits, reason and unique request ID');const op=`adjust_${req.player.id}_${requestId}`;await store.tx(async t=>{const [u,prior]=await Promise.all([t.get(playerPath(id)),t.get(`practiceOps/${op}`)]);if(prior){if(prior.id!==id||prior.amount!==amount||prior.reason!==reason)throw fail(409,'Request already used');return;}if(!u?.password||u.suspended||u.archived)throw fail(409,'Player unavailable');t.set(playerPath(id),{...u,adjustments:(u.adjustments||0)+amount});t.set(`practiceOps/${op}`,{id,amount,reason});event(t,op,'admin_test_credit',amount,{playerId:id,reason});audit(t,req.player.id,'test_credit_adjustment',{target:id,amount,reason});});res.json({ok:true});}));
  require('./admin-desk').routes({app,store,wrap,staffAuth,adm,superOnly,rate,cashEnabled,publicRow,verifyOwnerPassword,audit});
  require('./test-withdrawals').routes({app,store,wrap,aut,staffAuth,adm,rate,audit,cashEnabled});
  require('./admin-reports').routes({app,store,wrap,staffAuth,adm,superOnly,localReset});
