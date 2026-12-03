@@ -57,4 +57,19 @@ for(const cashEnabled of [false,true]) test('submit-debit withdrawal, cash mode 
   const results=await Promise.allSettled(ids.map(requestId=>call(path,customer,{...bank,requestId})));
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(cashEnabled?(await store.get(wp)).cashPaise/100:(await store.get(wp)).coins,200);
+  // Exercise the index-free history path with several result pages.
+  const collection=cashEnabled?'cashWithdrawals':'testWithdrawals';
+  await store.tx(async tx=>{
+    for(let i=0;i<300;i++){
+      const id=randomUUID();
+      tx.set(collection+'/'+id,{id,playerId:customer.id,amount:1,at:100+i,state:'pending'});
+    }
+  });
+  const expected=await call(path,customer);
+  store.list=async()=>{throw Object.assign(Error('Query requires an index'),{code:9});};
+  const recovered=await call(path,customer);
+  assert.equal(recovered.length,100);
+  assert.deepEqual(recovered.map(r=>r.at),expected.map(r=>r.at));
+  assert.deepEqual(await call(path,other),[]);
+
 });

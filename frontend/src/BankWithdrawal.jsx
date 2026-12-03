@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import './withdrawal-queue.css';
 import {useDirectory} from './AdminDesk';
 import {api,refreshGameWallet} from './practice';
 
@@ -7,7 +8,7 @@ const statusLabel = row => row.state === 'approved' && row.reference ? 'Sent suc
   ({pending:'Pending', processing:'Pending · under review', rejected:'Rejected', approved:'Approved'}[row.state] || row.state);
 
 export default function BankWithdrawal() {
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(null);
   const [message, setMessage] = useState('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,7 +22,7 @@ export default function BankWithdrawal() {
       const n = ++seq;
       try {
         const rows = await api('/cash/withdrawals');
-        if (active && n === seq) { setHistory(rows); setLoadError(''); const version=rows.map(r=>r.id+r.state).join('|'); if(version!==walletVersion.current){ walletVersion.current=version; window.dispatchEvent(new Event('withdrawal:updated')); await refreshGameWallet(); } }
+        if (active && n === seq) { setHistory(rows); setLoadError(''); const version=rows.map(r=>r.id+r.state).join('|'); if(version!==walletVersion.current){ walletVersion.current=version; window.dispatchEvent(new Event('withdrawal:updated')); refreshGameWallet().catch(()=>{}); } }
       } catch (e) { if (active && n === seq) setLoadError(e.message); }
     }
     load();
@@ -54,8 +55,9 @@ export default function BankWithdrawal() {
       <label>IFSC<input required name="ifsc" pattern="[a-zA-Z]{4}0[a-zA-Z0-9]{6}" maxLength={11}/></label>
       <button>{busy ? 'Submitting…' : 'Submit withdrawal'}</button>
     </fieldset></form><p role="status">{message}</p>
-    <h3>Withdrawal history</h3>{loadError && <p role="alert">{loadError}</p>}
-    {history.map(row => <article key={row.id}><strong>{amountLabel(row.amount)} · {statusLabel(row)}</strong>
+    <h3>Withdrawal history</h3>{loadError && <p role="alert">History could not be refreshed. {loadError} <button onClick={()=>refresh(n=>n+1)}>Retry</button></p>}
+    {!loadError && (history===null ? <p>Loading history…</p> : history.length===0 && <p>No withdrawals yet.</p>)}
+    {history?.map(row => <article key={row.id}><strong>{amountLabel(row.amount)} · {statusLabel(row)}</strong>
       <p>{new Date(row.at).toLocaleString()} {row.last4 && ' · A/c XXXX '+row.last4}</p>
       {row.reference && <p>Transfer reference · {row.reference}</p>}{row.reason && <p>Reason · {row.reason}</p>}</article>)}
   </section>;
@@ -84,8 +86,8 @@ function ReviewRow({row, reload, cash}) {
     {open && <fieldset disabled={busy}>
       {cash||row.debitOnApproval||row.debitedAtSubmit ? <button onClick={()=>act(row.state==='pending'?'processing':'view')}>{row.state==='pending'?'Claim request':'View bank details'}</button> : <button onClick={()=>act('approved')}>Approve old sample</button>}
       {details && row.state==='processing' && <section><p>{details.accountHolder} · {details.accountNumber} · {details.ifsc}</p>
-        {!row.debitOnApproval && <label>Transfer reference after bank payment<input value={reference} onChange={e=>setReference(e.target.value)}/></label>}
-        <button disabled={!row.debitOnApproval && !reference.trim()} onClick={()=>act('approved')}>{row.debitOnApproval?'Approve and deduct':'Mark as sent'}</button></section>}
+        {!row.debitOnApproval && <label>Bank transfer reference (6–40 letters, numbers or hyphens)<input value={reference} onChange={e=>setReference(e.target.value)}/></label>}
+        <button disabled={!row.debitOnApproval && !/^[a-z0-9-]{6,40}$/i.test(reference.trim())} onClick={()=>act('approved')}>{row.debitOnApproval?'Approve and deduct':'Mark as sent'}</button></section>}
       <label>Rejection reason<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
       <button disabled={!reason.trim()} onClick={()=>act('rejected')}>Reject</button>
     </fieldset>}
@@ -95,7 +97,9 @@ function ReviewRow({row, reload, cash}) {
 
 export function WithdrawalReview({rows, reload, cash=true}) {
   const [query,search]=useState(''),[from,start]=useState(''),[to,end]=useState('');
-  const [order,sort]=useState('new'),[filter,setFilter]=useState('all'),[limit,more]=useState(50),[revision,bump]=useState(0);
+  const [order,sort]=useState('new'),[filter,setFilter]=useState('pending'),[page,setPage]=useState(0),[revision,bump]=useState(0);
+  const [selected,select]=useState(null);
+  useEffect(()=>{setPage(0);select(null);},[query,from,to,order,filter]);
   const archive=useDirectory('withdrawals',revision), users=useDirectory('players',0);
   const names=new Map(users.items.map(p=>[p.id,p.name]));
   const merged=new Map(archive.items.map(r=>[r.id,r]));
@@ -112,15 +116,35 @@ export function WithdrawalReview({rows, reload, cash=true}) {
     [r.playerId,names.get(r.playerId),r.last4,r.reference,r.id].some(v=>String(v||'').toLowerCase().includes(query.trim().toLowerCase())))
     .sort((a,b)=>({new:b.at-a.at,old:a.at-b.at,high:b.amount-a.amount,low:a.amount-b.amount}[order]||b.at-a.at));
   async function update(){await reload();bump(n=>n+1);}
-  return <section><h2>Withdrawal requests</h2>
-    <label>Search customer, ID, last 4 or reference<input type="search" value={query} onChange={e=>search(e.target.value)}/></label>
-    <label>From (IST)<input type="date" value={from} max={to||undefined} onChange={e=>start(e.target.value)}/></label>
-    <label>To (IST)<input type="date" value={to} min={from||undefined} onChange={e=>end(e.target.value)}/></label>
-    <select aria-label="Sort requests" value={order} onChange={e=>sort(e.target.value)}>{Object.entries({new:'Newest',old:'Oldest',high:'Highest amount',low:'Lowest amount'}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-    <select aria-label="Status" value={filter} onChange={e=>setFilter(e.target.value)}>{['all','pending','approved','rejected'].map(k=><option key={k}>{k}</option>)}</select>
-    <h3>Highest withdrawals by customer</h3><p>Total sent in the selected date range, by approval date.</p>
-    {archive.error||users.error?<p role="alert">{archive.error||users.error}</p>:archive.loading?<p>Loading history…</p>:leaders.length?<ol>{leaders.slice(0,10).map(([id,total])=><li key={id}>{names.get(id)||id} ({id}) · {amountLabel(total)}</li>)}</ol>:<p>No completed transfers in this period.</p>}
-    <h3>Requests by submission date</h3>
-    {matches.slice(0,limit).map(row=><div key={row.id}><strong>{names.get(row.playerId)||row.playerId}</strong><ReviewRow cash={cash} row={row} reload={update}/></div>)}
-    {!matches.length&&<p>No matching requests.</p>}{matches.length>limit&&<button onClick={()=>more(n=>n+50)}>Load more</button>}</section>;
+  const pages=Math.max(1,Math.ceil(matches.length/25));
+  const current=Math.min(page,pages-1);
+  const visible=matches.slice(current*25,current*25+25);
+  return <section className="wq">
+    <header><h2>Withdrawal requests</h2><span>{matches.length} matching</span></header>
+    <nav aria-label="Withdrawal status">{Object.entries({pending:'Needs review',approved:'Approved',rejected:'Rejected',all:'All'}).map(([key,label])=>
+      <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</button>)}</nav>
+    <div className="wq-tools">
+      <label>Search requests<input type="search" placeholder="Name, ID, last 4 or reference" value={query} onChange={e=>search(e.target.value)}/></label>
+      <label>From (IST)<input type="date" value={from} max={to||undefined} onChange={e=>start(e.target.value)}/></label>
+      <label>To (IST)<input type="date" value={to} min={from||undefined} onChange={e=>end(e.target.value)}/></label>
+      <label>Sort by<select value={order} onChange={e=>sort(e.target.value)}>{Object.entries({new:'Newest',old:'Oldest',high:'Highest amount',low:'Lowest amount'}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    </div>
+    {(archive.error||users.error)&&<p role="alert">{archive.error||users.error}</p>}
+    {archive.loading&&<p>Loading request history…</p>}
+    <div className="wq-list">{visible.map(row=><div key={row.id} className="wq-entry">
+      <button className="wq-row" aria-expanded={selected===row.id} onClick={()=>select(selected===row.id?null:row.id)}>
+        <span><strong>{names.get(row.playerId)||'Player'}</strong><small>ID {row.playerId}</small></span>
+        <span><strong>{amountLabel(row.amount)}</strong><small>{row.last4?'A/c •••• '+row.last4:'—'}</small></span>
+        <time>{new Date(row.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'short',timeStyle:'short'})} IST</time>
+        <span className={'wq-status '+row.state}>{row.state==='processing'?'In review':statusLabel(row)}</span>
+        <span className="wq-open">{selected===row.id?'Close':'Details'}</span>
+      </button>
+      {selected===row.id&&<ReviewRow cash={cash} row={row} reload={update}/>}
+    </div>)}</div>
+    {!archive.loading&&!matches.length&&<p>No requests match these filters.</p>}
+    <footer><button disabled={!current} onClick={()=>{select(null);setPage(current-1);}}>Previous</button>
+      <span>Page {current+1} of {pages}</span><button disabled={current+1>=pages} onClick={()=>{select(null);setPage(current+1);}}>Next</button></footer>
+    <details><summary>Highest withdrawals by customer</summary><p>Top 10 by total sent in the selected approval dates.</p>
+      {leaders.length?<ol>{leaders.slice(0,10).map(([id,total])=><li key={id}>{names.get(id)||id} · {amountLabel(total)}</li>)}</ol>:<p>No completed transfers in this period.</p>}</details>
+  </section>;
 }

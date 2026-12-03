@@ -19,7 +19,21 @@ function cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit,cashE
   const valid = id => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id);
   app.get('/api/cash/withdrawals',aut,wrap(async(req,res)=>{
     res.set('Cache-Control','no-store');
-    res.json(await store.list(collection,{field:'playerId',value:req.player.id,sort:'at',limit:100}));
+    const uid = req.player.id;
+    try {
+      const rows = await store.list(collection,{field:'playerId',value:uid,sort:'at',limit:100});
+      return res.json(rows);
+    } catch (error) {
+      if (!/index/i.test(error.message) || ![9,'9','failed-precondition'].includes(error.code)) throw error;
+    }
+    // Older deployments can lack the compound playerId/at index.
+    let cursor = null, latest = [];
+    do {
+      const page = await store.page(collection,cursor,'playerId',uid);
+      latest = latest.concat(page.rows).sort((a,b)=>b.at-a.at || a.id.localeCompare(b.id)).slice(0,100);
+      cursor = page.next;
+    } while (cursor);
+    res.json(latest);
   }));
   app.post('/api/cash/withdrawals', aut, rate(10,60000), wrap(async(req,res)=>{
     const {requestId:id,amount,accountNumber,ifsc} = req.body || {};
