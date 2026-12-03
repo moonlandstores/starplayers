@@ -239,7 +239,7 @@ export default function Stage({ snapshot: s, online }) {
         </div>
       </div>
       <footer>
-        <b>UDAAN #{s.id}</b>
+        <b>LIVE UDAAN</b>
         <b>{s.players} KHILADI</b>
       </footer>
     </section>
