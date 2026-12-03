@@ -25,18 +25,23 @@ function Panel({ index, s, online, submit, modal }) {
     waiting = s.phase === "waiting";
   const active = current?.status === "open" && flying;
   const bet = active ? current : queued || (waiting ? current : null);
+  const won = current?.status === "won";
+  const exiting = pending?.kind === "cash" && pending.round === s.id && !won;
+  const showExit = exiting || (won && !queued && (!pending || pending.kind === "cash"));
   const kind = active ? "cash" : bet ? "cancel" : "bet";
   const units = (n) => (s.unit === "₹" ? "₹" + fmt(n) : fmt(n) + " coins");
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    setPending({kind, amount:Number(amount), queued:!waiting});
+    const quote100 = active ? Math.round(live * 100) : undefined;
+    setPending({round:s.id, quoteAmount:active ? Math.round(current.amount * quote100) / 100 : null, kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
       kind,
       panel: index + 1,
       round: id,
       ticket: bet?.ticket,
+      quote100,
       minimum: null,
       amount: Number(amount),
       target: tab === "Auto" && enabled ? Number(target) : null,
@@ -100,7 +105,7 @@ function Panel({ index, s, online, submit, modal }) {
       <header>
         <b>
           PATANG {index + 1}
-          {pending ? " · CONFIRMATION BAAKI" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+          {exiting ? " · EXITED" : won && !queued && !pending ? " · CASHED OUT" : pending ? " · REQUEST" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
@@ -164,23 +169,26 @@ function Panel({ index, s, online, submit, modal }) {
           )}
         </div>
         <button
-          ref={button}
+          ref={showExit && won ? undefined : button}
           className="pu-action"
-          disabled={!!pending || !online}
-          style={pending ? {opacity:1, cursor:"default"} : undefined}
+          disabled={showExit || !!pending || !online}
+          style={showExit ? {opacity:1, cursor:"default", background:"#24433e", color:"#eafffa"} : pending ? {opacity:1, cursor:"default"} : undefined}
           onClick={() => act()}
         >
-          <strong>{label}</strong>
+          <strong>{showExit ? (won ? "CASHED OUT" : "EXITED") : label}</strong>
           <small>
             {units(
-              active
+              showExit ? (won ? current.paid : pending.quoteAmount) : active
                 ? Math.round(current.amount * live * 100) / 100
                 : bet?.amount || Number(amount),
             )}
           </small>
         </button>
       </div>
-      {current && !bet && (
+      {exiting && <small className="pu-status" role="status">Wallet sync…</small>}
+      {showExit && won && <button type="button" ref={button} disabled={!online}
+        onClick={() => act()} style={{marginTop:6}}>Agli udaan</button>}
+      {current && !bet && !exiting && (
         <small className="pu-status">
           {current.status === "won"
             ? "Jeet · " + units(current.paid)
@@ -261,7 +269,7 @@ function Proofs({ s, seen }) {
       {r ? (
         <>
           <label>
-            Pichli 40 udaanein
+            Pichli 30 udaanein
             <select
               value={String(r.id)}
               onChange={(e) => {
@@ -361,7 +369,7 @@ function Board({ s }) {
                   >
                     {r.name.slice(0, 2).toUpperCase()}
                   </i>
-                  {r.mine ? "Aap" : r.name}
+                  {r.mine ? r.name + " (aap)" : r.name}
                 </>
               )}
             </span>
@@ -396,7 +404,7 @@ export default function PatangGame({ onExit }) {
   const [cachedRounds] = useState(() => {
     try {
       const rows = JSON.parse(localStorage.getItem("patang-public-history") || "[]");
-      return Array.isArray(rows) ? rows.slice(0,40).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
+      return Array.isArray(rows) ? rows.slice(0,30).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
     } catch { return []; }
   });
   const savedRound = useRef(null);
@@ -433,7 +441,7 @@ export default function PatangGame({ onExit }) {
       if (newest != null && newest !== savedRound.current) {
         savedRound.current = newest;
         try {
-          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,40).map(({id,x}) => ({id,x}))));
+          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,30).map(({id,x}) => ({id,x}))));
         } catch { /* Storage can be unavailable in private browsing. */ }
       }
       latest.current = v;
@@ -525,6 +533,8 @@ export default function PatangGame({ onExit }) {
     const visibility = () => {audio.sync();if(!document.hidden)refresh();};
     document.addEventListener("visibilitychange",visibility);
     window.addEventListener("pointerdown",audio.unlock);
+    window.addEventListener("touchend",audio.unlock);
+    window.addEventListener("click",audio.unlock);
     window.addEventListener("keydown",audio.unlock);
     const off = () => {
       net(false);
@@ -547,6 +557,8 @@ export default function PatangGame({ onExit }) {
       clearInterval(breeze);
       document.removeEventListener("visibilitychange",visibility);
       window.removeEventListener("pointerdown",audio.unlock);
+      window.removeEventListener("touchend",audio.unlock);
+      window.removeEventListener("click",audio.unlock);
       window.removeEventListener("keydown",audio.unlock);
       audio.close();
     };
@@ -569,7 +581,7 @@ export default function PatangGame({ onExit }) {
         const socket = connectSocket();
         if (fastSocket.current && subscribed.current && socket.connected) {
           const ack = await new Promise(resolve =>
-            socket.timeout(1500).emit("patang:action", body, (err, reply) => resolve(err ? null : reply)));
+            socket.timeout(600).emit("patang:action", body, (err, reply) => resolve(err ? null : reply)));
           if (ack?.status) throw Object.assign(Error(ack.message), {status:ack.status});
           if (ack?.snapshot) res = ack;
         }
@@ -582,7 +594,7 @@ export default function PatangGame({ onExit }) {
       notify(res.message);
       audio.play(cmd.kind);
       if (res.snapshot) {
-        if (!accept(res.snapshot, ++seq.current, sent) && !latest.current) void refresh();
+        if (!accept(res.snapshot, ++seq.current, sent) && latest.current?.handStamp !== res.snapshot.handStamp) void refresh();
       }
       else await refresh();
       return true;
@@ -617,7 +629,7 @@ export default function PatangGame({ onExit }) {
           >
             ⓘ
           </button>
-          <button className="pu-wide" aria-label="Sound" onClick={soundToggle}>
+          <button aria-pressed={sound} aria-label={sound ? "Sound on" : "Sound off"} onClick={soundToggle}>
             {sound ? "♫" : "♩"}
           </button>
           <button aria-label="Game menu" onClick={() => open("menu")}>
