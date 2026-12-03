@@ -87,10 +87,14 @@ function appendRecord(list, rec) {
   return [rec, ...list].slice(0, 50);
 }
 
+export function flightPrize(amount,multiplier,fee=0){
+  const stake=Math.round(amount*100), gross=Math.floor(stake*Math.round(multiplier*100)/100);
+  return (gross-Math.floor(Math.max(0,gross-stake)*fee/100))/100;
+}
 function settleOne(state, betId, amount, multiplier, mode = 'manual') {
   const b = state.bets.find((bet) => bet.id === betId);
   if (!b || b.status !== 'active') return state;
-  const paid = round2(amount * multiplier);
+  const paid = flightPrize(amount,multiplier,b.feePercent);
   const bets = state.bets.map((bet) =>
     bet.id === betId ? { ...bet, status: 'cashed', paid, exitMult: multiplier } : bet
   );
@@ -117,6 +121,7 @@ function settleOne(state, betId, amount, multiplier, mode = 'manual') {
 }
 
 export function aviatorReducer(state, action) {
+  if(action.type==='FLIGHT_FEE')return {...state,feePercent:action.percent};
   const now = action.now ?? Date.now();
   if(state.cashMode){
     if(action.type==='SYNC_SERVER'){
@@ -144,7 +149,7 @@ export function aviatorReducer(state, action) {
           const ticket=panels[index];
           if(!ticket || Number(ticket.roundId)!==state.roundId)return {...b,status:'idle',forRound:null};
           const receipt=ticket.receipt;
-          return {...b,amount:-ticket.entryReceipt.deltaPaise/100,forRound:Number(ticket.roundId),
+          return {...b,feePercent:ticket.entryReceipt.feePercent||0,amount:-ticket.entryReceipt.deltaPaise/100,forRound:Number(ticket.roundId),
             autoMode:ticket.target!=null,autoTarget:ticket.target==null?b.autoTarget:ticket.target/100,
             status:receipt?(receipt.kind==='payout'?'cashed':'lost'):(state.phase==='waiting'?'queued':'active'),
             paid:(receipt?.deltaPaise||0)/100,exitMult:receipt?.multiplierHundredths/100};
@@ -202,7 +207,7 @@ export function aviatorReducer(state, action) {
           if (!['cashed', 'lost'].includes(bet.status) || (!restarted && bet.forRound === round.roundId)) return bet;
           if (!restarted && round.phase === 'waiting' && bet.autoRepeat && credits >= bet.amount) {
             credits = round2(credits - bet.amount);
-            return { ...bet, status: 'queued', forRound: round.roundId, paid: 0, exitMult: null };
+            return { ...bet, feePercent:state.feePercent||0,status: 'queued', forRound: round.roundId, paid: 0, exitMult: null };
           }
           return { ...bet, status: 'idle', forRound: null, paid: 0, exitMult: null };
         });
@@ -332,7 +337,7 @@ export function aviatorReducer(state, action) {
           if (b.status === 'queued') return b;
           if (b.autoRepeat && (b.status === 'cashed' || b.status === 'lost') && credits >= b.amount) {
             credits = round2(credits - b.amount);
-            return { ...b, forRound: nextId, status: 'queued', paid: 0, exitMult: null };
+            return { ...b, feePercent:state.feePercent||0,forRound: nextId, status: 'queued', paid: 0, exitMult: null };
           }
           return { ...b, status: 'idle', forRound: null, paid: 0, exitMult: null };
         });
@@ -373,7 +378,7 @@ export function aviatorReducer(state, action) {
       if (state.credits < b.amount) return notice(state, 'Your wallet balance is too low.');
       const roundId = state.phase === 'waiting' ? state.roundId : state.roundId + 1;
       const s = changeBet(state, action.id, (bet) => ({
-        ...bet,
+        ...bet,feePercent:state.feePercent||0,
         status: 'queued',
         forRound: roundId,
         paid: 0,

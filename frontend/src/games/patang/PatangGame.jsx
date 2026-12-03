@@ -10,6 +10,10 @@ const fmt = (n) =>
   Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const inr = n => "₹" + fmt(n);
 const tint = (x) => (x >= 10 ? "pink" : x >= 2 ? "gold" : "blue");
+function panelPrize(b,x){
+  const stake=Math.round(b.amount*100), gross=Math.floor(stake*Math.round(x*100)/100);
+  return (gross-Math.floor(Math.max(0,gross-stake)*(b.feePercent||0)/100))/100;
+}
 function Panel({ index, s, online, submit, modal }) {
   const [amount, setAmount] = useState("100"),
     [tab, setTab] = useState("Bet"),
@@ -36,7 +40,7 @@ function Panel({ index, s, online, submit, modal }) {
     if (lock.current || !online) return false;
     lock.current = true;
     const quote100 = active ? Math.round(live * 100) : undefined;
-    setPending({round:s.id, quoteAmount:active ? Math.round(current.amount * quote100) / 100 : null, kind, amount:Number(amount), queued:!waiting});
+    setPending({round:s.id, quoteAmount:active ? panelPrize(current,quote100/100) : null, kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
       kind,
@@ -181,7 +185,7 @@ function Panel({ index, s, online, submit, modal }) {
           <small>
             {units(
               showExit ? (won ? current.paid : pending.quoteAmount) : active
-                ? Math.round(current.amount * live * 100) / 100
+                ? panelPrize(current,live)
                 : bet?.amount || Number(amount),
             )}
           </small>
@@ -404,6 +408,13 @@ function Board({ s }) {
   );
 }
 export default function PatangGame({ onExit }) {
+  const [fee,setFee]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    const load=()=>api('/game-fees').then(r=>{if(active)setFee(r.flightFees?.patang||0);}).catch(()=>{});
+    load();const timer=setInterval(load,60000);window.addEventListener('focus',load);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',load);};
+  },[]);
   const [audio] = useState(createPatangAudio);
   const [cachedRounds] = useState(() => {
     try {
@@ -673,7 +684,7 @@ export default function PatangGame({ onExit }) {
             </div>
             <footer className="pu-foot">
               <span>
-                {s.unit === "coins" ? "Practice wallet · INR" : "StarPlayers wallet · INR"}
+                {s.unit === "coins" ? "Practice wallet · INR" : "StarPlayers wallet · INR"}{fee>0&&" · Profit commission "+fee+"%"}
               </span>
               <button onClick={() => open("fair")}>
                 Provably fair kaise kaam karta hai

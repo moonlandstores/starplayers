@@ -75,11 +75,11 @@ async function debitGameEntry(tx, entry) {
   const balance = currentCash(account);
   if (balance < stakePaise) throw fail(409, 'Insufficient cash balance');
   const cashPaise = balance - stakePaise;
-  const receipt = {playerId, game, betId, roundId, kind: 'stake', deltaPaise: -stakePaise,
+  const receipt = {playerId, game, betId, roundId, kind: 'stake',feePercent:entry.feePercent||0, deltaPaise: -stakePaise,
     balanceAfterPaise: cashPaise, at: Date.now()};
   tx.set(paths.wallet, {...account, cashPaise});
   tx.set(paths.bet, {playerId, game, betId, roundId, stakePaise, autoTargetHundredths,
-    status: 'active', entryReceipt: receipt});
+    feePercent:entry.feePercent||0,status: 'active', entryReceipt: receipt});
   tx.set(paths.ledger + ':entry', receipt);
   return receipt;
 }
@@ -111,10 +111,13 @@ async function settleGameEntry(tx, result) {
     checkPaise(credit);
   }
   const account = await tx.get(paths.wallet);
+  const feePaise = kind==='payout' && ['patang','aviator'].includes(bet.game)
+    ? Number(BigInt(Math.max(0,credit-bet.stakePaise))*BigInt(bet.feePercent||0)/100n) : 0;
+  credit-=feePaise;
   const cashPaise = currentCash(account) + credit;
   checkPaise(cashPaise);
   const receipt = {playerId: bet.playerId, game: bet.game, betId: bet.betId, roundId: bet.roundId,
-    kind, deltaPaise: credit, balanceAfterPaise: cashPaise, at: Date.now()};
+    kind, feePaise, deltaPaise: credit, balanceAfterPaise: cashPaise, at: Date.now()};
   if (kind === 'payout' && ['aviator','patang'].includes(bet.game)) receipt.multiplierHundredths = multiplierHundredths;
   if (credit) tx.set(paths.wallet, {...account, cashPaise});
   const status = {payout: 'paid', refund: 'refunded', loss: 'lost'}[kind];

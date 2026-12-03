@@ -50,6 +50,7 @@ const phase = (s, now) =>
   now < s.start ? "waiting" : now < cutAt(s) ? "flying" : "cut";
 const proof = (r) => ({ id: r.id, seed: r.seed, hash: r.hash, x: r.x });
 const publicBet = (b) => ({
+  feePercent: b.feePercent||0,
   panel: b.panel,
   name: b.name,
   amount: b.amount,
@@ -207,6 +208,7 @@ function createEngine(
           await debitGameEntry(t, {
             ...entry(id, cmd.key, r.id),
             stakePaise: cmd.amount * 100,
+            feePercent:config?.flightFees?.patang||0,
             autoTargetHundredths: cmd.target
               ? Math.round(cmd.target * 100)
               : null,
@@ -219,6 +221,7 @@ function createEngine(
           target: cmd.target,
           status: "open",
           ticket: cmd.key,
+          feePercent:config?.flightFees?.patang||0,
         };
         response = {
           message: r === s.next ? "Agli udaan ke liye queued" : "Patang taiyar",
@@ -276,8 +279,13 @@ function createEngine(
     t.set(personal(id), { rows });
     return rows;
   }
+  function netPrize(b,x){
+    const stake=Math.round(b.amount*100);
+    const gross=cash?Number(BigInt(stake)*BigInt(Math.round(x*100))/100n):Math.round(money(b.amount*x)*100);
+    return (gross-Math.floor(Math.max(0,gross-stake)*(b.feePercent||0)/100))/100;
+  }
   function win(s, b, x) {
-    Object.assign(b, { x, paid: money(b.amount * x), status: "won" });
+    Object.assign(b, { x, paid: netPrize(b,x), status: "won" });
     s.top = [{ ...publicBet(b), round: s.live.id }, ...s.top]
       .sort((a, c) => c.paid - a.paid)
       .slice(0, 30);

@@ -209,7 +209,7 @@ function cashAviator({app,store,wrap,auth,rate}) {
       if(r?.roundId!==body.roundId||now()>=r.takeoff) throw fail(409,'Betting closed');
       const dueAt=target!==null && target<Math.round(r.crash*100)
         ?r.takeoff+crossingMs(target/100,r.rate??LEGACY_RATE):r.end;
-      const entryReceipt=await debitGameEntry(t,{...e,stakePaise,autoTargetHundredths:target});
+      const entryReceipt=await debitGameEntry(t,{...e,stakePaise,feePercent:settings?.flightFees?.aviator||0,autoTargetHundredths:target});
       t.set(ticketPath(e),{...e,stakePaise,target,dueAt,rate:r.rate??LEGACY_RATE,takeoff:r.takeoff,end:r.end,entryReceipt});
       t.set(taskPath(e),{...e,dueAt});
       t.set(cashWalletPath(uid)+'/aviator/panel'+body.panel,{ticket:ticketPath(e)});
@@ -316,7 +316,9 @@ function firestoreStore() {
     ? cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON))
     : applicationDefault();
   const db = getFirestore(initializeApp({ credential }));
-  return {
+  const {page,factoryReset,guard}=require('./admin-storage').adminStorage(db);
+  const guarded=fn=>db.runTransaction(async t=>{const [,result]=await Promise.all([guard(t),fn(t)]);return result;});
+  return {page,factoryReset,
     dueAviator: async ts => (await db.collection('aviatorPending').where('dueAt','<=',ts).limit(200).get()).docs.map(doc=>doc.data()),
     count: async (collection, { field, value }) =>
       (await db.collection(collection).where(field, '==', value).count().get()).data().count,
@@ -328,10 +330,10 @@ function firestoreStore() {
       return snap.docs.map((d) => ({ ...d.data(), docId: d.id }));
     },
     get: async (p) => (await db.doc(p).get()).data(),
-    set: (p, v) => db.doc(p).set(v),
-    delete: (p) => db.doc(p).delete(),
+    set: (p, v) => guarded(t=>{t.set(db.doc(p),v);}),
+    delete: (p) => guarded(t=>{t.delete(db.doc(p));}),
     tx: (fn) =>
-      db.runTransaction((t) =>
+      guarded((t) =>
         fn({
           get: async (p) => (await t.get(db.doc(p))).data(),
           getMany: async (paths) => {
@@ -445,6 +447,12 @@ function createApp({
       throw fail(401, 'Session expired');
     }
     req.player = u;
+    if (now()-(u.lastSeenAt||0)>60000) {
+      store.tx(async t=>{
+        const latest=await t.get(userPath(u.id));
+        if(latest && now()-(latest.lastSeenAt||0)>60000)t.set(userPath(u.id),{...latest,lastSeenAt:now()});
+      }).catch(()=>{});
+    }
     req.sessionToken = token;
     next();
   }

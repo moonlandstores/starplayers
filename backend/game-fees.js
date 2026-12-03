@@ -17,14 +17,14 @@ function validate(rates){
  }));
 }
 function feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enabled=true}){
- const load=async()=>(await store.get(path)||{rates:defaults(15),revision:'default'});
- app.get('/api/game-fees',wrap(auth),rate(90,60000),wrap(async(req,res)=>res.json({enabled:true,...await load()})));
+ const load=async()=>enabled?(await store.get(path)||{rates:defaults(15),revision:'default'}):{rates:defaults(10),revision:'default'};
+ app.get('/api/game-fees',wrap(auth),rate(90,60000),wrap(async(req,res)=>res.json({enabled,...await load(),flightFees:(await store.get('settings/practice'))?.flightFees||{}})));
  app.get('/api/admin/game-fees',wrap(adminAuth),wrap(async(req,res)=>{
   if(!isAdmin(req.player))throw fail(403,'Admin access required');
-  res.json({enabled:true,...await load()});
+  res.json({enabled,...await load()});
  }));
  app.post('/api/admin/game-fees',wrap(adminAuth),rate(20,60000),wrap(async(req,res)=>{
-  if(!isSuperAdmin(req.player))throw fail(403,'Super Admin access required');
+  if(!enabled||!isSuperAdmin(req.player))throw fail(403,'Super Admin access required');
   const rates=validate(req.body?.rates);
   const result=await store.tx(async t=>{
    const old=await t.get(path)||{rates:defaults(15),revision:'default'};
@@ -34,7 +34,7 @@ function feeRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,enab
    t.set('adminAudit/'+randomUUID(),{actor:req.player.id,action:'local_board_game_fee_settings',at:Date.now(),settings:{before:old.rates,after:rates}});
    return next;
   });
-  res.json({enabled:true,...result});
+  res.json({enabled,...result});
  }));
 }
 module.exports={feeRoutes,defaults,validate};

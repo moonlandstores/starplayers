@@ -80,6 +80,11 @@ function cashAmount(account, key, delta) {
   return value;
 }
 function cashDepositRoutes({app, store, wrap, auth, rate}) {
+  app.get('/api/cash/deposits',wrap(auth),wrap(async(req,res)=>{
+    const [requests,payment]=await Promise.all([store.list('cashDeposits',{field:'playerId',value:req.player.id,sort:'at',limit:100}),store.get('settings/testPayment')]);
+    res.set('Cache-Control','no-store');
+    res.json({requests,payment:payment?{holder:payment.holder,alias:payment.alias,enabled:payment.enabled,scannerImage:payment.scannerImage||''}:null});
+  }));
   app.post('/api/cash/deposits', wrap(auth), rate(20,60000), wrap(async (req,res) => {
     const {amount, utr} = req.body || {};
     if (!Number.isSafeInteger(amount) || amount < 200 || amount > 100000 ||
@@ -95,7 +100,8 @@ function cashDepositRoutes({app, store, wrap, auth, rate}) {
       }
       const payment = await t.get('settings/testPayment');
       if (payment?.enabled === false) throw fail(409,'Deposits paused');
-      const row = {id, playerId, amount, utr, state:'pending', at:Date.now()};
+      if(req.body.payee && req.body.payee!==payment?.alias)throw fail(409,'Payment destination changed. Contact admin with your reference.');
+      const row = {id, playerId, amount, utr,holder:payment?.holder||'',alias:payment?.alias||'', state:'pending', at:Date.now()};
       t.set(path,row);
       return row;
     });

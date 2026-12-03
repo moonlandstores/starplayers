@@ -1,4 +1,5 @@
 import {api,readCashState} from '../../practice.js';
+import {flightPrize} from './aviatorEngine';
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { aviatorReducer, formatCredits, K_PER_MS, liveMultiplier, makeInitialState } from './aviatorEngine.js';
 import useAviatorSound from './useAviatorSound.js';
@@ -394,7 +395,7 @@ function BetPanel({ cashMode, connected, panel, phase, phaseStarted, multiplier,
   const actionDetail = queued
     ? `Round #${panel.forRound}`
     : active
-      ? `₹${formatCredits(panel.amount * multiplier)}`
+      ? `₹${formatCredits(flightPrize(panel.amount,multiplier,panel.feePercent))}`
       : cashed
         ? `₹${formatCredits(panel.paid)}`
         : lost && phase === 'crashed'
@@ -579,6 +580,11 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
+  useEffect(()=>{
+    let live=true;
+    const load=()=>api('/game-fees').then(r=>{if(live)dispatch({type:'FLIGHT_FEE',percent:r.flightFees?.aviator||0});}).catch(()=>{});
+    {load();window.addEventListener('focus',load);const timer=setInterval(load,60000);return ()=>{live=false;clearInterval(timer);window.removeEventListener('focus',load);};}
+  },[cashMode]);
   const lastPhase = useRef(state.phase);
   const flightHeard = useRef(null);
   const lastStatuses = useRef(state.bets.map((b) => b.status));
@@ -915,7 +921,7 @@ export default function AviatorGame({ cashMode=false,onExit, walletCoins, onWall
         </div>
         <footer className="av-footer">
           <span>StarPlayers Aviator</span>
-          <span>Connected to wallet balance</span>
+          <span>{state.feePercent ? state.feePercent+"% commission on profit for new bets" : "Connected to wallet balance"}</span>
         </footer>
       </div>
       {state.notice.message && <div key={state.notice.id} className="av-toast" role="status">{state.notice.message}</div>}
