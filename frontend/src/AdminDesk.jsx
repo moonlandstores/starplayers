@@ -24,8 +24,8 @@ export function useDirectory(kind,revision) {
 export function CustomerReport({id}){
   const [rows,setRows]=useState(null),[message,setMessage]=useState('');
   async function load(){setMessage('Loading…');try{setRows(await api('/admin/customer-games/'+id));setMessage('');}catch(e){setMessage(e.message);}}
-  return <div><button onClick={rows?()=>setRows(null):load}>{rows?'Close report':'Game profit / loss'}</button>{message}
-    {rows && (rows.length?<table><thead><tr>{['Game / source','Settled stake','Returned','Net','Open'].map(s=><th key={s}>{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.game+r.source}><td>{r.game}<small>{r.source}</small></td>{['staked','paid','net','pending'].map(k=><td key={k}>{rs(r[k])}</td>)}</tr>)}</tbody></table>:<p>No recorded activity.</p>)}</div>;
+  return <div><button onClick={rows?()=>setRows(null):load}>{rows?'Close report':'Game history · jeet / haar'}</button>{message}
+    {rows && (rows.length?<table><thead><tr>{['Game / source','Stake','Returned','Won','Lost','Net','Open'].map(s=><th key={s}>{s}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.game+r.source}><td>{r.game}<small>{r.source}</small></td>{['staked','paid','won','lost','net','pending'].map(k=><td key={k}>{r[k]==null?'—':rs(r[k])}</td>)}</tr>)}</tbody></table>:<p>No recorded activity.</p>)}</div>;
 }
 export function UtrDesk({cash,players,latest,action,busy}){
   const [rev,refresh]=useState(0),[query,setQuery]=useState(''),[term,search]=useState(''),[sort,order]=useState('new'),[state,filter]=useState('pending'),[reasons,setReasons]=useState({}),[limit,setLimit]=useState(50);

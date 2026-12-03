@@ -719,8 +719,8 @@ function Lobby({ player, onLogout, status, refresh }) {
     }
     sync();
     const timer=setInterval(()=>{if(!document.hidden)sync();},5000);
-    window.addEventListener('focus',sync);
-    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',sync);};
+    window.addEventListener('withdrawal:updated',sync); window.addEventListener('focus',sync);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('withdrawal:updated',sync);window.removeEventListener('focus',sync);};
   },[status?.cashMode,player._id]);
 
   useEffect(() => {

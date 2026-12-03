@@ -26,17 +26,17 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  const isAdmin=u=>role(u)!=='player';
  const aut=wrap(auth),staffAuth=wrap(adminAuth),adm=wrap((req,res,next)=>{if(!isAdmin(req.player))throw fail(403,'Admin access required');return next();}),superOnly=wrap((req,res,next)=>{if(role(req.player)!=='superadmin')throw fail(403,'Super Admin access required');return next();});
  const audit=(t,actor,action,details={})=>t.set(`adminAudit/${crypto.randomUUID()}`,{at:Date.now(),actor,action,...details});
- if (cashEnabled) {
    app.get('/api/admin/cash-withdrawal-bank/:id',staffAuth,adm,wrap(async(req,res)=>{
      const {id}=req.params;
      if(!/^[a-f0-9-]{36}$/i.test(id)) throw fail(400,'Invalid request ID');
-     const request=await store.get('cashWithdrawals/'+id);
+     const request=await store.get((cashEnabled?'cashWithdrawals/':'testWithdrawals/')+id);
      if(request?.state!=='processing'||request.claimedBy!==req.player.id) throw fail(403,'Claim this request first');
      res.set('Cache-Control','no-store');
-     const bank=await store.get('cashWithdrawalBanks/'+id);
+     const bank=await store.get((cashEnabled?'cashWithdrawalBanks/':'reviewWithdrawalBanks/')+id);
      if(!bank) throw fail(404,'Withdrawal bank details unavailable');
      res.json(bank);
    }));
+ if (cashEnabled) {
    app.get('/api/admin/cash-requests',staffAuth,adm,wrap(async(req,res)=>{
      const [deposits,withdrawals]=await Promise.all(['cashDeposits','cashWithdrawals'].map(
        collection=>store.list(collection,{field:'state',value:'pending',limit:200})));
