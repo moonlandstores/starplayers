@@ -1,48 +1,8 @@
+import {launchUpiApp} from './upiLaunch.js';
 import React, {useState, useEffect} from 'react';
 import {api} from './practice';
 
 const format = v => Number(v || 0).toLocaleString('en-IN');
-
-function buildUpiQuery(payment, rupees) {
-  const params = new URLSearchParams();
-  params.set('pa', String(payment?.alias || '').trim());
-  params.set('pn', String(payment?.holder || 'StarPlayers').trim());
-  params.set('am', String(Number(rupees)));
-  params.set('cu', 'INR');
-  return params.toString();
-}
-
-function launchUpiApp(appKey, payment, rupees, setMessage) {
-  const upiId = String(payment?.alias || '').trim();
-  if (!upiId) {
-    setMessage('UPI ID not configured by admin.');
-    return;
-  }
-  const query = buildUpiQuery(payment, rupees);
-  const standardUrl = `upi://pay?${query}`;
-  const isAndroid = /Android/i.test(navigator.userAgent || '');
-  const appSchemeUrl = appKey === 'gpay' ? `tez://upi/pay?${query}` : `phonepe://pay?${query}`;
-
-  if (isAndroid) {
-    let fallbackTimer = null;
-    const clearFallback = () => {
-      if (fallbackTimer) {
-        clearTimeout(fallbackTimer);
-        fallbackTimer = null;
-      }
-    };
-    document.addEventListener('visibilitychange', clearFallback, {once: true});
-    window.location.href = appSchemeUrl;
-    fallbackTimer = setTimeout(() => {
-      document.removeEventListener('visibilitychange', clearFallback);
-      window.location.href = standardUrl;
-    }, 600);
-  } else {
-    window.location.href = standardUrl;
-  }
-  const label = appKey === 'gpay' ? 'GPay' : 'PhonePe';
-  setMessage(`${label} selected for ₹${format(rupees)}. Opening UPI app...`);
-}
 
 export default function AccessPanel({status, refresh}) {
   const [busy, setBusy] = useState(false);

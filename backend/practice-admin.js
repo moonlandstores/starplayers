@@ -75,7 +75,30 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  app.post('/api/admin/deposit',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
   const {id,decision}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^TEST-\d{12}$/.test(id)||!['approved','rejected'].includes(decision)||decision==='rejected'&&!reason)throw fail(400,'Choose a decision and provide a rejection reason.');
   const result=await store.tx(async t=>{const p=`testDeposits/${id}`,d=await t.get(p);if(!d)throw fail(404,'Test request not found');if(d.state!=='pending'){if(d.state===decision)return {duplicate:true,state:d.state};throw fail(409,'Decision already recorded');}const actor=isOwner(req.player)?req.player:await t.get(playerPath(req.player.id));if(!isAdmin(actor))throw fail(403,'Admin access required');if(d.playerId===actor.id)throw fail(403,'Another admin must review your own request');let awarded=0;
-   if(decision==='approved'){const [u,c]=await Promise.all([t.get(playerPath(d.playerId)),settings(t)]);if(!u?.password||u.suspended)throw fail(409,'Player unavailable');if(d.amount<c.minimum)throw fail(409,'Request below current minimum; reject and request again.');const ref=u.referrerId&&u.referrerId!==u.id?await t.get(playerPath(u.referrerId)):null;const award=u.accessPolicy!==2&&!u.qualified&&c.referrals&&ref?.password&&!ref.suspended;awarded=award?c.reward:0;t.set(playerPath(u.id),{...u,topups:(u.topups||0)+d.amount,activated:true,qualified:true,bonus:(u.bonus||0)+awarded});event(t,`${id}_topup`,'test_topup',d.amount,{playerId:u.id});if(award){t.set(playerPath(ref.id),{...ref,bonus:(ref.bonus||0)+awarded,referralsEarned:(ref.referralsEarned||0)+1});event(t,`${id}_new`,'invitee_bonus',awarded,{playerId:u.id});event(t,`${id}_ref`,'referrer_bonus',awarded,{playerId:ref.id});}}
+   if (decision === 'approved') {
+     const [u,c] = await Promise.all([t.get(playerPath(d.playerId)),settings(t)]);
+     if (!u?.password || u.suspended || u.archived) throw fail(409,'Player unavailable');
+     if (!Number.isSafeInteger(d.amount) || d.amount < c.minimum || d.amount > 100000)
+       throw fail(409,'Invalid deposit amount; review the request.');
+     const ref = u.referrerId && u.referrerId !== u.id ? await t.get(playerPath(u.referrerId)) : null;
+     const award = u.accessPolicy !== 2 && !u.qualified && c.referrals && ref?.password && !ref.suspended && !ref.archived;
+     awarded = award ? c.reward : 0;
+     // The legacy client applies its cumulative grants locally. Shared accounts
+     // read the game wallet directly and need a credit in this transaction.
+     const shared = player => localReset || player.accessPolicy === 2 || player.firstGameDeposit || player.freeReferralCoins;
+     const payeeWallet = shared(u) ? balancePath(u.id) : null;
+     const refWallet = award && shared(ref) ? balancePath(ref.id) : null;
+     const [payee, sponsor] = await Promise.all([payeeWallet && t.get(payeeWallet), refWallet && t.get(refWallet)]);
+     if (payeeWallet) t.set(payeeWallet,{...payee,coins:Math.round((balanceOf(payee)+d.amount+awarded)*100)/100});
+     if (refWallet) t.set(refWallet,{...sponsor,coins:Math.round((balanceOf(sponsor)+awarded)*100)/100});
+     t.set(playerPath(u.id),{...u,topups:(u.topups||0)+d.amount,activated:true,qualified:true,bonus:(u.bonus||0)+awarded});
+     event(t,id+'_topup','test_topup',d.amount,{playerId:u.id});
+     if (award) {
+       t.set(playerPath(ref.id),{...ref,bonus:(ref.bonus||0)+awarded,referralsEarned:(ref.referralsEarned||0)+1});
+       event(t,id+'_new','invitee_bonus',awarded,{playerId:u.id});
+       event(t,id+'_ref','referrer_bonus',awarded,{playerId:ref.id});
+     }
+   }
    t.set(p,{...d,state:decision,reason,reviewedAt:Date.now(),reviewedBy:actor.id,awarded});audit(t,actor.id,`test_request_${decision}`,{target:id,playerId:d.playerId,amount:d.amount,reason});return {state:decision,awarded};});res.json(result);
  }));
  app.post('/api/admin/reset-test-games',staffAuth,superOnly,rate(3,60000),wrap(async(req,res)=>{
