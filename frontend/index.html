@@ -4,9 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>StarPlayers-Games</title>
+    <style>
+      .sp-entry { position:fixed; inset:0; z-index:2; margin:0; display:grid; align-content:center; justify-items:center; gap:12px; background:#10172a; color:#fff; font:700 24px system-ui,sans-serif; }
+      .sp-entry progress { width:112px; height:5px; accent-color:#ffae29; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><main class="sp-entry" aria-busy="true"><strong>☆ StarPlayers</strong><progress aria-label="Loading StarPlayers"></progress></main></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

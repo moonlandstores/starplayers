@@ -5,7 +5,7 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-route
 import './App.css';
 import './games/patang/tile.css';
 import { PracticePanel } from './PracticePanel.jsx';
-import AdminPortal from './AdminPortal.jsx';
+const AdminPortal = lazy(() => import('./AdminPortal.jsx'));
 import { defaultBanners, bannerSrc } from './BannerManager.jsx';
 import { syncGrants } from './practice';
 import { connectSocket, disconnectSocket } from './socket.js';
@@ -21,11 +21,29 @@ import {
   refreshGameWallet,
 } from './practice.js';
 
-const PatangGame = lazy(() => import('./games/patang/PatangGame.jsx'));
-const AviatorGame = lazy(() => import('./games/aviator/AviatorGame.jsx'));
-const LudoGame = lazy(() => import('./games/ludo/LudoGame.jsx'));
-const SnakeGame = lazy(() => import('./games/Saanp-Seedhi/SnakeGame.jsx'));
-const MatkaGame = lazy(() => import('./games/matka/MatkaGame.jsx'));
+const gameModules = {
+  patang: () => import('./games/patang/PatangGame.jsx'),
+  aviator: () => import('./games/aviator/AviatorGame.jsx'),
+  ludo: () => import('./games/ludo/LudoGame.jsx'),
+  snake: () => import('./games/Saanp-Seedhi/SnakeGame.jsx'),
+  matka: () => import('./games/matka/MatkaGame.jsx'),
+};
+const PatangGame = lazy(gameModules.patang);
+const AviatorGame = lazy(gameModules.aviator);
+const LudoGame = lazy(gameModules.ludo);
+const SnakeGame = lazy(gameModules.snake);
+const MatkaGame = lazy(gameModules.matka);
+
+function warmGame(key) {
+  if (gameModules[key]) gameModules[key]().catch(() => {});
+}
+function readAccess() {
+  return Promise.all([withTimeout(api('/practice/status'),7000), withTimeout(api('/health'),7000)])
+    .then(([status,health]) => ({...status,cashMode:health.realMoney === true}));
+}
+function Opening() {
+  return <main className="sp-entry" aria-busy="true"><strong>☆ StarPlayers</strong><progress aria-label="Loading StarPlayers" /></main>;
+}
 
 const LUDO_PRELOAD_IMAGES = [
   '/images/LudoImages/board.jpg',
@@ -722,6 +740,12 @@ function Lobby({ player, onLogout, status, refresh }) {
     window.scrollTo(0, 0);
   };
 
+  useEffect(() => {
+    if (!unlocked || !status?.settings?.games?.patang || navigator.connection?.saveData) return;
+    const timer = setTimeout(() => warmGame('patang'), 150);
+    return () => clearTimeout(timer);
+  }, [unlocked, status?.settings?.games?.patang]);
+
   const play = (route, key) => {
     if (!unlocked) {
       document.getElementById('game-deposit-heading')?.focus();
@@ -764,7 +788,7 @@ function Lobby({ player, onLogout, status, refresh }) {
             </div>
             <div className="sp-game-grid">
               {games.map(([name, route, key]) => (
-                <button key={key} className="sp-art sp-game" onClick={() => play(route, key)} aria-label={name}>
+                <button key={key} className="sp-art sp-game" onPointerEnter={() => warmGame(key)} onPointerDown={() => warmGame(key)} onFocus={() => warmGame(key)} onClick={() => play(route, key)} aria-label={name}>
                   <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
                   {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
                   {!unlocked || !status?.settings?.games[key] ? (
@@ -914,8 +938,7 @@ function Shell() {
   }, [player]);
 
   const refresh = async () => {
-    const [s,health] = await Promise.all([withTimeout(api('/practice/status'),7000),withTimeout(api('/health'),7000)]);
-    s.cashMode = health.realMoney === true;
+    const s = await readAccess();
     await syncGrants(s);
     setStatus(s);
     return s;
@@ -923,6 +946,12 @@ function Shell() {
 
   useEffect(() => {
     let active = true;
+    // Start independent checks together for returning users and game deep links.
+    let returning = false;
+    try { returning = !!localStorage.getItem('user'); } catch {}
+    const directGame = games.find(([,route]) => location.pathname.split('/')[1] === route.slice(1));
+    if (directGame) warmGame(directGame[2]);
+    const access = returning || directGame ? readAccess().then(value => ({value}), error => ({error})) : null;
     withTimeout(api('/me'), 7000)
       .then(async (u) => {
         if (!active) return;
@@ -930,7 +959,12 @@ function Shell() {
         setPlayer(u);
         setReady(true);
         try {
-          await refresh();
+          const result = access ? await access : {value:await readAccess()};
+          if (!active) return;
+          if (result.error) throw result.error;
+          if (result.value.id !== u._id) throw Error('Account changed. Please retry.');
+          await syncGrants(result.value);
+          if (active) setStatus(result.value);
         } catch (e) {
           if (active) setError(e.message || "Account status could not load.");
         }
@@ -988,7 +1022,7 @@ function Shell() {
     }
   };
 
-  if (!ready) return <p>Loading…</p>;
+  if (!ready) return <Opening />;
   if (error)
     return (
       <div role="alert">
@@ -999,7 +1033,7 @@ function Shell() {
 
   // A missing access response is still loading, even when the session is valid.
   if (player && !status) {
-    return <main className="sp-lobby" aria-busy="true"><p role="status">StarPlayers account load ho raha hai…</p></main>;
+    return <Opening />;
   }
 
   return (
@@ -1077,7 +1111,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path={ADMIN_ROOT + '/*'} element={<AdminPortal />} />
+        <Route path={ADMIN_ROOT + '/*'} element={<Suspense fallback={<Opening />}><AdminPortal /></Suspense>} />
         <Route path="/admin/*" element={<Navigate to="/" replace />} />
         <Route path="/superadmin/*" element={<Navigate to="/" replace />} />
         <Route path="/*" element={<Shell />} />
