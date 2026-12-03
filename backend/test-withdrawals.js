@@ -14,9 +14,14 @@ function cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit}) {
   const {cashWalletPath} = require('./game-wallet');
   const {cashAmount} = require('./access-pass');
   const valid = id => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id);
+  app.get('/api/cash/withdrawals',aut,wrap(async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    res.json(await store.list('cashWithdrawals',{field:'playerId',value:req.player.id,sort:'at',limit:100}));
+  }));
   app.post('/api/cash/withdrawals', aut, rate(10,60000), wrap(async(req,res)=>{
     const {requestId:id,amount,accountNumber,ifsc} = req.body || {};
-    if (!valid(id) || !Number.isSafeInteger(amount) || amount<1 || amount>100000 ||
+    const holder=String(req.body.accountHolder||'').trim();
+    if (holder.length<2||holder.length>100||!valid(id) || !Number.isSafeInteger(amount) || amount<1 || amount>100000 ||
         typeof accountNumber!=='string' || !/^\d{9,18}$/.test(accountNumber) ||
         typeof ifsc!=='string' || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc))
       throw fail(400,'Invalid withdrawal or bank account');
@@ -24,15 +29,15 @@ function cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit}) {
     const row=await store.tx(async t=>{
       const [prior,bank,wallet]=await Promise.all([t.get(path),t.get('cashWithdrawalBanks/'+id),t.get(wp)]);
       if(prior) {
-        if(prior.playerId!==uid || prior.amount!==amount || bank?.accountNumber!==accountNumber || bank?.ifsc!==ifsc)
+        if(prior.playerId!==uid || prior.amount!==amount || bank?.accountNumber!==accountNumber || bank?.ifsc!==ifsc || bank?.accountHolder!==holder)
           throw fail(409,'Request ID already used');
         return prior;
       }
       const paise=amount*100, cashPaise=cashAmount(wallet,'cashPaise',-paise);
-      const row={id,playerId:uid,amount,state:'pending',at:Date.now()};
+      const row={id,playerId:uid,last4:accountNumber.slice(-4),amount,state:'pending',at:Date.now()};
       t.set(wp,{...wallet,cashPaise,heldPaise:cashAmount(wallet,'heldPaise',paise)});
       t.set(wp+'/ledger/hold:'+id,{kind:'withdrawal_hold',deltaPaise:-paise,balanceAfterPaise:cashPaise,at:row.at});
-      t.set('cashWithdrawalBanks/'+id,{playerId:uid,accountNumber,ifsc});
+      t.set('cashWithdrawalBanks/'+id,{playerId:uid,accountNumber,ifsc,accountHolder:holder});
       t.set(path,row);
       return row;
     });
@@ -41,20 +46,30 @@ function cashWithdrawalRoutes({app,store,wrap,aut,staffAuth,adm,rate,audit}) {
   app.post('/api/admin/cash-withdrawal',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
     const {id,decision}=req.body || {};
     const reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';
-    if(!valid(id)||!['approved','rejected'].includes(decision)||(decision==='rejected'&&!reason))
+    const reference=String(req.body.reference||'').trim().toUpperCase();
+    if(decision==='approved'&&!/^[A-Z0-9-]{6,40}$/.test(reference)) throw fail(400,'Enter bank transfer reference');
+    if(!valid(id)||!['processing','approved','rejected'].includes(decision)||(decision==='rejected'&&!reason))
       throw fail(400,'Invalid decision');
     res.json(await store.tx(async t=>{
       const path='cashWithdrawals/'+id, row=await t.get(path);
       if(!row) throw fail(404,'Withdrawal not found');
       if(row.playerId===req.player.id) throw fail(403,'Another admin must review');
+      if(row.state==='processing' && row.claimedBy!==req.player.id) throw fail(409,'Already assigned to another reviewer');
       if(row.state===decision) return row;
-      if(row.state!=='pending') throw fail(409,'Decision already recorded');
+      if(decision==='processing' && row.state==='pending'){
+        const claimed={...row,state:'processing',claimedBy:req.player.id,claimedAt:Date.now()};
+        t.set(path,claimed);
+        audit(t,req.player.id,'cash_withdrawal_claim',{target:id});
+        return claimed;
+      }
+      if(decision==='approved' && row.state!=='processing') throw fail(409,'Claim before sending');
+      if(!['pending','processing'].includes(row.state)) throw fail(409,'Decision already recorded');
       const wp=cashWalletPath(row.playerId), wallet=await t.get(wp), paise=row.amount*100;
       const released=decision==='rejected'?paise:0;
       const cashPaise=cashAmount(wallet,'cashPaise',released), at=Date.now();
       t.set(wp,{...wallet,cashPaise,heldPaise:cashAmount(wallet,'heldPaise',-paise)});
       t.set(wp+'/ledger/withdrawal:'+id,{kind:'withdrawal_'+decision,deltaPaise:released,heldDeltaPaise:-paise,balanceAfterPaise:cashPaise,at});
-      const receipt={...row,state:decision,reason,reviewedBy:req.player.id,reviewedAt:at};
+      const receipt={...row,state:decision,reference:decision==='approved'?reference:'',reason,reviewedBy:req.player.id,reviewedAt:at};
       t.set(path,receipt);
       audit(t,req.player.id,'cash_withdrawal_'+decision,{target:id,amount:row.amount});
       return receipt;

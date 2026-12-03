@@ -27,9 +27,12 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  const aut=wrap(auth),staffAuth=wrap(adminAuth),adm=wrap((req,res,next)=>{if(!isAdmin(req.player))throw fail(403,'Admin access required');return next();}),superOnly=wrap((req,res,next)=>{if(role(req.player)!=='superadmin')throw fail(403,'Super Admin access required');return next();});
  const audit=(t,actor,action,details={})=>t.set(`adminAudit/${crypto.randomUUID()}`,{at:Date.now(),actor,action,...details});
  if (cashEnabled) {
-   app.get('/api/admin/cash-withdrawal-bank/:id',staffAuth,superOnly,wrap(async(req,res)=>{
+   app.get('/api/admin/cash-withdrawal-bank/:id',staffAuth,adm,wrap(async(req,res)=>{
      const {id}=req.params;
      if(!/^[a-f0-9-]{36}$/i.test(id)) throw fail(400,'Invalid request ID');
+     const request=await store.get('cashWithdrawals/'+id);
+     if(request?.state!=='processing'||request.claimedBy!==req.player.id) throw fail(403,'Claim this request first');
+     res.set('Cache-Control','no-store');
      const bank=await store.get('cashWithdrawalBanks/'+id);
      if(!bank) throw fail(404,'Withdrawal bank details unavailable');
      res.json(bank);
@@ -67,10 +70,10 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
   const full=role(req.player)==='superadmin';
   const [players,events,auditRows,c,deposits,payment]=await Promise.all([store.list('players',{limit:localReset?Number.MAX_SAFE_INTEGER:200,sort:'createdAt'}),full?store.list('practiceEvents',{limit:200,sort:'at'}):[],full?store.list('adminAudit',{limit:100,sort:'at'}):[],settings(store),store.list('testDeposits',{limit:200,sort:'at'}),full?paymentSettings(store):null]);
   const rows=await Promise.all(players.map(async u=>({...publicRow(u),gameCoins:balanceOf(await store.get(balancePath(u.id)))})));
-  const withdrawals=await store.list('testWithdrawals',{limit:200,sort:'at'});
-  const pending=await Promise.all(['testDeposits','testWithdrawals'].map(async collection=>store.count?store.count(collection,{field:'state',value:'pending'}):(await store.list(collection,{field:'state',value:'pending',limit:200})).length));
+  const withdrawals=await store.list(cashEnabled?'cashWithdrawals':'testWithdrawals',{limit:200,sort:'at'});
+  const pending=await Promise.all(['testDeposits',cashEnabled?'cashWithdrawals':'testWithdrawals'].map(async collection=>store.count?store.count(collection,{field:'state',value:'pending'}):(await store.list(collection,{field:'state',value:'pending',limit:200})).length));
   const manualAddedCount=localReset&&full?(await store.list('adminAudit',{field:'action',value:'local_free_coins_adjusted',limit:Number.MAX_SAFE_INTEGER})).filter(a=>a.actorRole==='admin'&&a.delta>0).length:0;
-  res.json({players:rows,events,audit:auditRows,settings:full?c:null,gameAvailability:c.games,deposits,withdrawals,pending:{deposits:pending[0],withdrawals:pending[1]},manualAddedCount,payment,localUserEdit:localReset,playerManagement:full,role:role(req.player),localReset:localReset&&full,limits:{players:200,events:200,audit:100,deposits:200}});
+  res.json({players:rows,events,audit:auditRows,settings:full?c:null,gameAvailability:c.games,cashWithdrawalsEnabled:cashEnabled,deposits,withdrawals,pending:{deposits:pending[0],withdrawals:pending[1]},manualAddedCount,payment,localUserEdit:localReset,playerManagement:full,role:role(req.player),localReset:localReset&&full,limits:{players:200,events:200,audit:100,deposits:200}});
  }));
  app.post('/api/admin/deposit',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
   const {id,decision}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^TEST-\d{12}$/.test(id)||!['approved','rejected'].includes(decision)||decision==='rejected'&&!reason)throw fail(400,'Choose a decision and provide a rejection reason.');

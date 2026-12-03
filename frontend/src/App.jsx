@@ -1,5 +1,6 @@
 import AccessPanel from './AccessPanel';
 import { ADMIN_ROOT } from './adminNavigation.js';
+import BankWithdrawal from './BankWithdrawal.jsx';
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import './App.css';
@@ -830,6 +831,7 @@ function Lobby({ player, onLogout, status, refresh }) {
             {cash ? <><p>Available ₹{(cash.cashPaise/100).toFixed(2)}</p>
               <p>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</p>
               <p>Withdrawal pending ₹{(cash.heldPaise/100).toFixed(2)}</p></> : <p>Syncing wallet…</p>}
+            <BankWithdrawal key={player._id} />
           </section>
         ) : (
           <PracticePanel
