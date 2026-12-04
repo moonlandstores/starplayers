@@ -35,6 +35,24 @@ function startAviatorRounds(io){
 function boardRoutes({app,store,wrap,auth,rate,local}){
  let service;const getService=()=>service??=(makeService());
  const connectedSockets=new Set();
+ const lastBoardState=new WeakMap();
+ function sendBoardState(socket,s,force=false,onlineCount){
+  const player=socket.data.player,game=socket.data.game;
+  if(!player||!game||!socket.connected)return;
+  const room=s.active(player.id),online=onlineCount??s.onlineCount(game);
+  const key=`${room?.code||''}:${room?.revision??''}:${online}`;
+  if(!force&&lastBoardState.get(socket)===key)return;
+  lastBoardState.set(socket,key);
+  socket.emit('board:state',{game,online,room:room?s.snapshot(room,player.id):null});
+ }
+ function broadcastBoardGame(s,game){
+  const online=s.onlineCount(game);
+  for(const socket of connectedSockets){
+   // The state key includes room code + revision + lobby presence count, so
+   // only the changed room (and online-count watchers) receive a new packet.
+   if(socket.data.game===game)sendBoardState(socket,s,false,online);
+  }
+ }
  const aut=wrap(auth);
  async function access(req,game){if(!['ludo','snake','aviator','matka'].includes(game))throw fail(400,'Invalid game');const [u,c]=await Promise.all([store.get('players/'+req.player.id),settings(store)]);if(!u?.password||u.suspended||u.archived||!hasAccess(u,local)||!c.games?.[game])throw fail(403,'Game unavailable.');return u;}
  async function context(req,game){return [await access(req,game),await getService()];}
@@ -110,7 +128,11 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
     if(!socket.data.game||payload?.game!==socket.data.game){if(typeof ack==='function')ack({ok:false,message:'Join this game before sending commands.'});return;}
     const now=Date.now();if(socket.data.lastCommandAt&&now-socket.data.lastCommandAt<100){if(typeof ack==='function')ack({ok:false,message:'You are sending actions too quickly.'});return;}
     socket.data.lastCommandAt=now;
-    try{const result=await commandFor(socket.data.player,payload);if(typeof ack==='function')ack(result);}
+    try{
+     const result=await commandFor(socket.data.player,payload);
+     broadcastBoardGame(await getService(),payload.game);
+     if(typeof ack==='function')ack(result);
+    }
     catch(error){if(typeof ack==='function')ack({ok:false,message:error.message||'Action failed.'});}
    });
    socket.on('board:watch',async(payload,ack)=>{
@@ -122,7 +144,7 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
      socket.data.player=player;
      socket.data.game=game;
      socket.join(`board:${game}`);
-     socket.emit('board:state',{game,online:s.onlineCount(game),room:s.active(player.id)?s.snapshot(s.active(player.id),player.id):null});
+     sendBoardState(socket,s,true);
      if(typeof ack==='function')ack({ok:true});
     }catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}
    });
@@ -132,16 +154,17 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
    if(!connectedSockets.size)return;
    try{
     const s=await getService();s.tick();
+    const onlineByGame=new Map();
     for(const socket of connectedSockets){
-     const player=socket.data.player,game=socket.data.game;
-     if(!player||!game||!socket.connected)continue;
-     s.ping(player,game);
-     const room=s.active(player.id);
-     socket.emit('board:state',{game,online:s.onlineCount(game),room:room?s.snapshot(room,player.id):null});
+     const game=socket.data.game;
+     if(!game)continue;
+     if(!onlineByGame.has(game))onlineByGame.set(game,s.onlineCount(game));
+     sendBoardState(socket,s,false,onlineByGame.get(game));
     }
    }catch(error){console.error('board socket update failed:',error.message);}
-  },750);
+  },100);
   timer.unref?.();
+  io.httpServer?.once('close',()=>clearInterval(timer));
  }
  return {attachSocket};
 }

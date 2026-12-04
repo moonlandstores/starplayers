@@ -217,9 +217,10 @@ button { font: inherit; }
   pointer-events: none;
 }
 
-.ludo-pin {
+.ludo-image-board .ludo-pin {
   position: absolute;
-  transform: translate(-50%, -100%);
+  translate: -50% -100%;
+  transform: none;
   margin: 0;
   padding: 0;
   border: 0;

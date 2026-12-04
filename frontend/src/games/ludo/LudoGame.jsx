@@ -1,4 +1,4 @@
-import { BoardGameEntry } from '../shared/BoardLive.jsx';
+import { BoardGameEntry, CashBoard } from '../shared/BoardLive.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
@@ -78,11 +78,11 @@ function getSocketUrl() {
   return location.origin;
 }
 
-function displayName(color, mode, playerName) {
+function displayName(color, mode, playerName, colors = COLORS_BY_COUNT[4]) {
   if (mode === 'bots') {
     return color === 'blue'
       ? playerName || 'You'
-      : computerName({ red: 2, green: 3, yellow: 4 }[color] || 2);
+      : computerName(colors.filter(c => c !== 'blue').indexOf(color) + 2);
   }
   return `Player ${color[0].toUpperCase() + color.slice(1)}`;
 }
@@ -104,6 +104,7 @@ export default function LudoGame({onExit}) {
 function PracticeLudoGame({ onExit }) {
   const storedUser = getStoredUser();
   const initialRoom = getInitialRoomCode();
+  const [table,setTable]=useState(null);
   const [mode, setMode] = useState(initialRoom ? 'friends' : 'online');
   const [roomCode, setRoomCode] = useState(initialRoom);
   const [count, setCount] = useState(2);
@@ -479,9 +480,12 @@ function PracticeLudoGame({ onExit }) {
   }, [clearActions, runBoardCmd, updateGame]);
 
   async function startLocal() {
+    safeSound('unlock');
+    if(mode==='pass'&&entryFee){setTable({mode,count,entry:entryFee});return;}
+    const totalEntry=mode==='pass'?entryFee*count:entryFee;
     if (startGuard.current) return;
     let feePercent = 0;
-    if (mode === 'bots' && entryFee > 0) {
+    if (entryFee > 0) {
       startGuard.current = true;
       setStarting(true);
       try {
@@ -506,12 +510,12 @@ function PracticeLudoGame({ onExit }) {
     setNotice('');
 
     const currentWallet = readPractice();
-    if (mode === 'bots' && currentWallet < entryFee) {
+    if (currentWallet < totalEntry) {
       setError('Your balance is too low. Check your wallet in the lobby.');
       return;
     }
 
-    const nextWallet = currentWallet - (mode === 'bots' ? entryFee : 0);
+    const nextWallet = currentWallet - totalEntry;
     syncStoredCoins(nextWallet);
 
     const colors = COLORS_BY_COUNT[count];
@@ -530,7 +534,7 @@ function PracticeLudoGame({ onExit }) {
       mode,
       stage: 'playing',
       playerCount: count,
-      entryFee: mode === 'bots' ? entryFee : 0,
+      entryFee,
       feePercent,
       wallet: nextWallet,
       colors,
@@ -572,7 +576,7 @@ function PracticeLudoGame({ onExit }) {
         sixCount: 0,
         rollingColor: null,
         movingPawnId: null,
-        status: localStatus || `${displayName(next, g.mode, name)}’s turn`,
+        status: localStatus || `${displayName(next, g.mode, name, g.colors)}’s turn`,
       };
     });
   }
@@ -594,7 +598,7 @@ function PracticeLudoGame({ onExit }) {
         ...old,
         phase: 'rolling',
         rollingColor: color,
-        status: `${displayName(color, old.mode, name)} is rolling the dice…`,
+        status: `${displayName(color, old.mode, name, old.colors)} is rolling the dice…`,
       }));
       safeSound('dice');
       delay(() => {
@@ -616,7 +620,7 @@ function PracticeLudoGame({ onExit }) {
           status: triple
             ? 'Three sixes in a row. This turn is over.'
             : legal.length
-              ? `Rolled ${dice}. Choose a piece for ${displayName(color, old.mode, name)}.`
+              ? `Rolled ${dice}. Choose a piece for ${displayName(color, old.mode, name, old.colors)}.`
               : `Rolled ${dice}. No moves available.`,
         }));
         if (!legal.length) {
@@ -669,7 +673,7 @@ function PracticeLudoGame({ onExit }) {
           phase: 'moving',
           pendingRoll: null,
           movingPawnId: pawn.id,
-          status: `${displayName(pawn.color, old.mode, name)} is moving a piece…`,
+          status: `${displayName(pawn.color, old.mode, name, old.colors)} is moving a piece…`,
         }));
         const stepPositions =
           move.from === -1
@@ -697,7 +701,7 @@ function PracticeLudoGame({ onExit }) {
         if (won) {
           safeSound('win');
           const winPrize =
-            current.mode === 'bots' && pawn.color === 'blue'
+            current.mode === 'pass' || (current.mode === 'bots' && pawn.color === 'blue')
               ? demoPayout(current.entryFee, current.playerCount, current.feePercent ?? 10).prize
               : 0;
           const updatedWallet = readPractice() + winPrize;
@@ -714,7 +718,7 @@ function PracticeLudoGame({ onExit }) {
             phase: 'finished',
             winnerColor: pawn.color,
             wallet: updatedWallet,
-            status: `${displayName(pawn.color, old.mode, name)} wins!`,
+            status: `${displayName(pawn.color, old.mode, name, old.colors)} wins!`,
           }));
         } else {
           updateGame((old) => ({
@@ -725,8 +729,8 @@ function PracticeLudoGame({ onExit }) {
             turnColor: keepTurn ? pawn.color : nextColor(old.colors, pawn.color),
             sixCount: keepTurn ? old.sixCount : 0,
             status: keepTurn
-              ? `${displayName(pawn.color, old.mode, name)} gets another turn!`
-              : `${displayName(nextColor(old.colors, pawn.color), old.mode, name)}’s turn`,
+              ? `${displayName(pawn.color, old.mode, name, old.colors)} gets another turn!`
+              : `${displayName(nextColor(old.colors, pawn.color), old.mode, name, old.colors)}’s turn`,
           }));
         }
       } finally {
@@ -761,6 +765,7 @@ function PracticeLudoGame({ onExit }) {
 
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
 
+  if(table)return <CashBoard setup={table} game="ludo" onBack={()=>setTable(null)}/>;
   if (game.stage === 'lobby') {
     return (
       <div className="ludo-lobby">
@@ -838,8 +843,8 @@ function PracticeLudoGame({ onExit }) {
               Room code (khali rakhein to naya room banega)
               <input
                 value={roomCode}
-                maxLength={12}
-                placeholder="12-char room code"
+                maxLength={entryFee?24:12}
+                placeholder={entryFee?"24-character entry room code":"12-character free room code"}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                 style={{
                   display: 'block',
@@ -856,7 +861,7 @@ function PracticeLudoGame({ onExit }) {
             </label>
           )}
 
-          {mode === 'bots' && (
+          {(
             <>
               <div className="ludo-group-label">Entry amount (₹)</div>
               <div className="ludo-fees">
@@ -876,6 +881,7 @@ function PracticeLudoGame({ onExit }) {
                   💰 Wallet balance: <strong>₹{game.wallet}</strong>
                 </div>
                 <div>Total pot: ₹{payout.pot}</div>
+                {mode==='pass'&&<div>One device · ₹{entryFee*count} total from this wallet. Winner payout returns to this wallet.</div>}
                 <div>
                   Practice fee ({entryFee === 0 ? 0 : (feeConfig.rate ?? '…')}%): ₹
                   {entryFee === 0 || feeConfig.rate != null ? payout.fee : '…'}
@@ -905,12 +911,12 @@ function PracticeLudoGame({ onExit }) {
             disabled={
               starting ||
               liveBusy ||
-              (mode === 'bots' && entryFee > 0 && feeConfig.rate == null) ||
-              ((mode === 'online' || mode === 'friends') && !socketConnected)
+              (entryFee > 0 && feeConfig.rate == null) ||
+              ((mode === 'online' || mode === 'friends') && !entryFee && !socketConnected)
             }
             onClick={
               mode === 'online' || mode === 'friends'
-                ? () => startLiveMode(mode)
+                ? () => {safeSound('unlock');if(entryFee)setTable({mode,count,entry:entryFee,code:mode==='friends'?roomCode:''});else startLiveMode(mode);}
                 : startLocal
             }
           >
@@ -1003,7 +1009,7 @@ function PracticeLudoGame({ onExit }) {
       ? legalPawns(game.pawns, game.turnColor, game.pendingRoll).map((p) => p.id)
       : [];
   const prize =
-    game.mode === 'bots'
+    !isLive
       ? demoPayout(game.entryFee, game.playerCount, game.feePercent ?? 10).prize
       : null;
   const winnerName = game.players.find((p) => p.color === game.winnerColor)?.name;
@@ -1024,7 +1030,7 @@ function PracticeLudoGame({ onExit }) {
         winner={game.winnerColor}
         onExit={exitGame}
         winAmount={prize}
-        balance={game.mode === 'bots' ? game.wallet : null}
+        balance={!isLive ? game.wallet : null}
         status={game.status}
         modeLabel={
           game.mode === 'online'
@@ -1075,7 +1081,7 @@ function PracticeLudoGame({ onExit }) {
               ))}
             {game.mode === 'online' && <p className="ludo-end-sub">Online match finished.</p>}
             {game.mode === 'friends' && <p className="ludo-end-sub">Friend room match finished.</p>}
-            {game.mode === 'pass' && <p className="ludo-end-sub">Match with friends finished.</p>}
+            {game.mode === 'pass' && <p className="ludo-end-sub">Winner payout · ₹{prize} to the shared wallet.</p>}
             <button className="ludo-play-button" type="button" onClick={exitGame}>
               Play Again 🎲
             </button>

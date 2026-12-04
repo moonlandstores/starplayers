@@ -83,22 +83,20 @@ function LudoBoard({
   onPawnClick,
 }) {
   const placed = useMemo(() => {
-    const locations = new Map();
-    const stackOffsets = [
-      { x: -1.6, y: -1.1 },
-      { x: 1.6, y: 1.1 },
-      { x: -1.6, y: 1.1 },
-      { x: 1.6, y: -1.1 },
-    ];
-    return pawns.map((p) => {
+    const counts = new Map();
+    const pieces = pawns.map(p => {
       const coord = getPawnCoord(p.color, p.pos, p.index);
-      // Small separation only when multiple pins are on the same track square.
-      const placeKey =
-        p.pos === -1 ? p.id : `${Math.round(coord.left * 100)}:${Math.round(coord.top * 100)}`;
-      const duplicate = locations.get(placeKey) || 0;
-      locations.set(placeKey, duplicate + 1);
-      const offset = p.pos >= 0 ? stackOffsets[duplicate % stackOffsets.length] : { x: 0, y: 0 };
-      return { p, left: coord.left + offset.x, top: coord.top + offset.y };
+      const key = coord.left + '/' + coord.top;
+      const index = counts.get(key) || 0;
+      counts.set(key, index + 1);
+      return { p, coord, key, index };
+    });
+    return pieces.map(({ p, coord, key, index }) => {
+      const count = counts.get(key);
+      if (count === 1) return { p, ...coord };
+      const angle = Math.PI + index * 2 * Math.PI / count;
+      return { p, left: coord.left + 1.6 * Math.cos(angle),
+        top: coord.top + 1.3 * Math.sin(angle) };
     });
   }, [pawns]);
 
