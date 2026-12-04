@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {ludoSound} from './ludoSound';
 import LudoBoard from './LudoBoard';
 import PlayerPanel from './PlayerPanel';
 import './Ludo.css';
@@ -9,7 +10,7 @@ export default function LudoScreen({
   players = [], pawns = [], turn = 'blue', rollingColor = null,
   canRoll = false, canRollColor = null, onRoll, onPawnClick, movableIds = [],
   movingPawnId = null, winner = null, onExit, winAmount = null, balance = null,
-  status = '', modeLabel = 'Practice',
+  animateMoves = false, status = '', modeLabel = 'Practice',
 }) {
   const byColor = Object.fromEntries(players.map(p => [p.color, p]));
   const names = Object.fromEntries(players.map(p => [p.color, p.name]));
@@ -22,6 +23,40 @@ export default function LudoScreen({
     return () => clearInterval(timer);
   }, [rollingColor]);
 
+  const [frame,setFrame]=useState(null);
+  const shown=useRef(pawns);
+  const targetKey=pawns.map(p=>p.id+'='+p.pos).join(',');
+  useEffect(()=>{
+    if(!animateMoves){shown.current=pawns;return;}
+    const origin=shown.current;
+    const changed=pawns.filter((p,i)=>origin[i]?.id===p.id&&p.pos>origin[i].pos);
+    if(changed.length!==1||origin.length!==pawns.length){
+      shown.current=pawns;setFrame(null);return;
+    }
+    const pawn=changed[0], start=origin.find(p=>p.id===pawn.id).pos;
+    if(pawn.pos-start>6){shown.current=pawns;setFrame(null);return;}
+    let pos=start,timer;
+    function hop(){
+      pos++;
+      const pieces=origin.map(p=>p.id===pawn.id?{...p,pos}:p);
+      shown.current=pieces;
+      setFrame({pieces,id:pawn.id});
+      ludoSound.step();
+      if(pos<pawn.pos)timer=setTimeout(hop,170);
+      else timer=setTimeout(()=>{
+        if(pawns.some((p,i)=>p.pos<origin[i].pos))ludoSound.kill();
+        shown.current=pawns;setFrame(null);
+      },170);
+    }
+    hop();
+    return ()=>clearTimeout(timer);
+  },[animateMoves,targetKey]);
+  const lastRoll=useRef('');
+  useEffect(()=>{
+    const signature=players.map(p=>p.color+':'+p.diceValue).join(',')+'|'+status;
+    if(animateMoves && lastRoll.current && signature!==lastRoll.current && /rolled|roll.*no legal|three sixes/i.test(status)) ludoSound.dice();
+    lastRoll.current=signature;
+  },[animateMoves,players,status]);
   const renderPanel = color => byColor[color] ? (
     <div className="ludo-panel-holder" key={color}>
       <PlayerPanel
@@ -29,8 +64,8 @@ export default function LudoScreen({
         value={rollingColor === color ? (faces[color] || 1) : (byColor[color].diceValue || 1)}
         rolling={rollingColor === color}
         active={turn === color && !winner}
-        canRoll={turn === color && canRoll && canRollColor === color && !winner}
-        onRoll={() => onRoll?.(color)}
+        canRoll={!frame && turn === color && canRoll && canRollColor === color && !winner}
+        onRoll={()=>{ludoSound.unlock();onRoll?.(color);}}
       />
     </div>
   ) : <span key={color} className="ludo-panel-holder is-empty" />;
@@ -47,8 +82,8 @@ export default function LudoScreen({
         <div className="ludo-panel-row top-row">{COLORS.slice(0, 2).map(renderPanel)}</div>
         <div className="ludo-board-wrap">
           <LudoBoard
-            pawns={pawns} names={names} turn={turn} winner={winner}
-            movingPawnId={movingPawnId} movableIds={movableIds} onPawnClick={onPawnClick}
+            pawns={frame?.pieces||pawns} names={names} turn={turn} winner={winner}
+            movingPawnId={frame?.id||movingPawnId} movableIds={frame?[]:movableIds} onPawnClick={onPawnClick}
           />
         </div>
         <div className="ludo-panel-row bottom-row">{COLORS.slice(2).map(renderPanel)}</div>

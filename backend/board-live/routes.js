@@ -58,7 +58,24 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
      res.json({room:await paidState(room,req.player.id)});
    }));
  }
+ let playTables;
+ const playService=()=>playTables??=makeCashService(store,{playOnly:true,local});
+ app.get('/api/play/board/state',aut,rate(120,60000),wrap(async(req,res)=>{
+   res.json({room:await paidState(await (await playService()).state(req.player.id),req.player.id)});
+ }));
+ app.post('/api/play/board/command',aut,rate(120,60000),wrap(async(req,res)=>{
+   const room=await (await playService()).command(req.player,req.body);
+   res.json({room:await paidState(room,req.player.id)});
+ }));
  function attachSocket(io){
+  let advancing=false;
+  const playTimer=setInterval(async()=>{
+    if(!playTables||advancing)return;
+    advancing=true;
+    try{await (await playTables).tick();}catch(e){console.error('Ludo play table',e.message);}finally{advancing=false;}
+  },3000);
+  playTimer.unref?.();
+  io.httpServer?.once('close',()=>clearInterval(playTimer));
   const aviator=cashEnabled?null:startAviatorRounds(io);
   if(cashEnabled){
     let busy=false;

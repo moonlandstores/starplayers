@@ -30,7 +30,6 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick
       type="button"
       className={`ludo-pin ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
       disabled={!isMovable}
-      onPointerDown={handleSelect}
       onClick={handleSelect}
       aria-label={`${pawn.color} pin ${pawn.index + 1}${isMovable ? ', move' : ''}`}
       style={{
@@ -42,6 +41,7 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick
     >
       {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
       <img
+        key={isMoving?pawn.pos:"rest"}
         className="ludo-pin-art"
         src={`${IMG}/pin-${pawn.color}-${pawn.index + 1}.png`}
         alt=""

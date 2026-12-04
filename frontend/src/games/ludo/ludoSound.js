@@ -71,8 +71,8 @@ export const ludoSound = {
   }),
   /** One hop + one audible landing; called once per square, not per animation frame. */
   step: () => play((c,t) => {
-    tone(c, t, 490, 610, .057, .045, 'sine');
-    tone(c, t + .044, 230, 185, .050, .046, 'triangle');
+    clack(c,t,1.9,.13);
+    tone(c,t,360,145,.055,.065,'triangle');
   }),
   six: () => play((c,t) => {
     tone(c,t, 660, 660, .09, .05, 'sine');

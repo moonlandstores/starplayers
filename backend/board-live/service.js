@@ -20,14 +20,25 @@ module.exports={makeService};
 
 // Cash rooms live in Firestore. Buffer writes until all wallet and room reads
 // finish so every seat and receipt can commit in one Firestore transaction.
-async function makeCashService(store) {
+async function makeCashService(store, {playOnly=false, local=false}={}) {
   const {cashWalletPath,debitGameEntry,settleGameEntry}=require('../game-wallet');
   const {fill}=require('./bots');
   const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};
   const botBank='board-house';
-  const roomPath=code=>'cashBoardRooms/'+code;
-  const member=id=>'cashBoardMembers/'+id;
-  const pool=r=>'cashBoardQueues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
+  const prefix=playOnly?'playBoard':'cashBoard';
+  async function adjustPlay(t, r, p, delta, kind) {
+    if(p.computer)return;
+    const uid=r.mode==='pass'?r.host:p.id;
+    const path='matkaSimulation/'+uid;
+    const wallet=await t.get(path);
+    const next=Math.round((wallet?.coins||0)*100)+delta;
+    if(!Number.isSafeInteger(next)||next<0)throw fail(409,'Insufficient playable balance');
+    t.set(path,{...wallet,coins:next/100});
+    t.set('localGameOps/'+r.code+'-'+p.color+'-'+kind,{playerId:uid,game:'ludo',delta:delta/100,at:Date.now()});
+  }
+  const roomPath=code=>prefix+'Rooms/'+code;
+  const member=id=>prefix+'Members/'+id;
+  const pool=r=>prefix+'Queues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
   const terminal=r=>['finished','cancelled'].includes(r.stage);
   const codeOK=c=>typeof c==='string' && /^[A-F0-9]{24}$/.test(c);
   function transaction(fn) {
@@ -40,12 +51,12 @@ async function makeCashService(store) {
     });
   }
   function seat(r,p) {
-    return {playerId:p.computer?botBank:p.id,game:r.gameType,roundId:r.code,betId:r.code+'-'+p.color};
+    return {playerId:r.mode==='pass'?r.host:p.computer?botBank:p.id,game:r.gameType,roundId:r.code,betId:r.code+'-'+p.color};
   }
   function save(t,r) {
     r.revision++;
     t.set(roomPath(r.code),r);
-    const timer='cashBoardTimers/'+r.code;
+    const timer=prefix+'Timers/'+r.code;
     if(terminal(r)) t.delete(timer);
     else t.set(timer,{code:r.code,priority:-r.dueAt});
     return r;
@@ -64,7 +75,8 @@ async function makeCashService(store) {
     const fee=win?Math.floor(pot*r.feePercent/100):0;
     for(const p of r.players) {
       const kind=!win?'refund':p.color===win.color?'payout':'loss';
-      await settleGameEntry(t,{...seat(r,p),kind,prizePaise:kind==='payout'?pot-fee:0});
+      if(playOnly)await adjustPlay(t,r,p,kind==='payout'?pot-fee:kind==='refund'?r.stakePaise:0,kind);
+      else await settleGameEntry(t,{...seat(r,p),kind,prizePaise:kind==='payout'?pot-fee:0});
     }
     r.settlement={potPaise:pot,feePaise:fee,prizePaise:win?pot-fee:0,winnerColor:win?.color??null,refunded:!win};
     return r;
@@ -73,14 +85,14 @@ async function makeCashService(store) {
     const engine=engines[r.gameType];
     if(r.players.length<r.count) {
       const needed=(r.count-r.players.length)*r.stakePaise;
-      const bank=await t.get(cashWalletPath(botBank));
-      if(r.mode==='friends'||(bank?.cashPaise??0)<needed) {
+      const bank=playOnly?null:await t.get(cashWalletPath(botBank));
+      if(r.mode==='friends'||(!playOnly&&(bank?.cashPaise??0)<needed)) {
         r.stage='cancelled';r.status='Table expired. Entry refunded.';
         return settle(t,r,null);
       }
       const full=fill(r,engine.colors(r.count));
       for(const bot of full.players.filter(p=>p.computer)) {
-        await debitGameEntry(t,{...seat(r,bot),stakePaise:r.stakePaise});
+        if(!playOnly)await debitGameEntry(t,{...seat(r,bot),stakePaise:r.stakePaise});
       }
       r=full;
     }
@@ -92,7 +104,7 @@ async function makeCashService(store) {
     let n=e.expire?.(r)||r;
     if(n.stage!=='finished') {
       if(action) {
-        if(turn?.id!==u.id || !['roll','move','card'].includes(action.action))throw fail(409,'Invalid turn');
+        if((r.mode==='pass'?r.host:turn?.id)!==u.id || !['roll','move','card'].includes(action.action))throw fail(409,'Invalid turn');
         n=e.action(r,turn,action);
       } else {
         // Play the timed-out human turn server-side as well, so a disconnect
@@ -120,12 +132,13 @@ async function makeCashService(store) {
   async function command(u,b) {
     if(!b||!['ludo','snake'].includes(b.game)||typeof b.requestId!=='string'||
        !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(b.requestId))throw fail(400,'Invalid command ID or game');
+    if(playOnly&&b.game!=='ludo')throw fail(400,'Choose Ludo');
     const isEntry=['create','join'].includes(b.action);
     if(b.action!=='create'&&!codeOK(b.code))throw fail(400,'Invalid room code');
     const id=crypto.randomBytes(12).toString('hex').toUpperCase();
     const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
     return transaction(async t=>{
-      const receipt='cashBoardOps/'+u.id+'-'+b.requestId;
+      const receipt=prefix+'Ops/'+u.id+'-'+b.requestId;
       const old=await t.get(receipt);
       if(old) {
         if(old.signature!==signature)throw fail(409,'Command ID already used');
@@ -135,13 +148,13 @@ async function makeCashService(store) {
       let r;
       if(isEntry) {
         const [player,config,fees]=await Promise.all([t.get('players/'+u.id),t.get('settings/practice'),t.get('settings/localGameFees')]);
-        if(!player?.firstCashDeposit||!player.password||player.suspended||player.archived||config?.games?.[b.game]===false)
+        if(!(playOnly?require('../access-pass').hasAccess(player,local):player?.firstCashDeposit)||!player?.password||player.suspended||player.archived||config?.games?.[b.game]===false)
           throw fail(403,'Cash game unavailable');
         if(active&&!terminal(active))throw fail(409,'Resume your current paid room');
         if(!Number.isSafeInteger(b.stakePaise)||b.stakePaise<1||b.stakePaise>10000000)throw fail(400,'Invalid entry in paise');
         if(b.action==='join') r=await t.get(roomPath(b.code));
         else {
-          if(![2,3,4].includes(b.count)||!['friends','online','bots'].includes(b.mode)||
+          if(![2,3,4].includes(b.count)||!(['friends','online','bots'].includes(b.mode)||(b.game==='ludo'&&b.mode==='pass'))||
              (b.game==='snake'&&![60,100].includes(b.size)))throw fail(400,'Invalid table');
           const feePercent=fees?.rates?.[b.game]?.[b.count]??15;
           if(!Number.isInteger(feePercent)||feePercent<0||feePercent>30)throw fail(409,'Invalid server fee');
@@ -155,13 +168,22 @@ async function makeCashService(store) {
           }
         }
         if(!r||r.stage!=='waiting'||r.dueAt<=Date.now()||r.gameType!==b.game||r.stakePaise!==b.stakePaise||
-           r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Table or fee changed');
+           (b.action==='join'&&b.count!=null&&b.count!==r.count)||r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Table or fee changed');
         const color=engines[b.game].colors(r.count).find(c=>!r.players.some(p=>p.color===c));
         if(!color)throw fail(409,'Table full');
         const p={id:u.id,name:String(u.name||'Player').slice(0,20),computer:false,color,diceValue:1};
-        await debitGameEntry(t,{...seat(r,p),stakePaise:r.stakePaise});
+        if(playOnly)await adjustPlay(t,r,p,-r.stakePaise,'entry');
+        else await debitGameEntry(t,{...seat(r,p),stakePaise:r.stakePaise});
         r={...r,players:[...r.players,p]};
         t.set(member(u.id),{code:r.code});
+        if(r.mode==='pass'){
+          for(const color of engines.ludo.colors(r.count).slice(1)){
+            const guest={id:'local-'+color,name:'Player '+(r.players.length+1),color,diceValue:1,computer:false};
+            if(playOnly)await adjustPlay(t,r,guest,-r.stakePaise,'entry');
+            else await debitGameEntry(t,{...seat(r,guest),stakePaise:r.stakePaise});
+            r.players.push(guest);
+          }
+        }
         if(r.players.length===r.count||r.mode==='bots')r=await begin(t,r);
       }else{
         r=active;
@@ -179,7 +201,7 @@ async function makeCashService(store) {
     });
   }
   async function tick() {
-    const timers=await store.list('cashBoardTimers',{limit:100,sort:'priority'});
+    const timers=await store.list(prefix+'Timers',{limit:100,sort:'priority'});
     await Promise.all(timers.filter(row=>-row.priority<=Date.now()).map(row=>advance(row.code)));
   }
   return {state,command,tick};
