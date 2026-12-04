@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {HOP_MS,ludoSound} from './ludoSound';
 import LudoBoard from './LudoBoard';
 import PlayerPanel from './PlayerPanel';
@@ -21,19 +21,21 @@ export default function LudoScreen({
   }, [winner]);
   const byColor = Object.fromEntries(players.map(p => [p.color, p]));
   const names = Object.fromEntries(players.map(p => [p.color, p.name]));
+  const [networkRoll, setNetworkRoll] = useState(null);
+  const rolling = rollingColor || networkRoll;
   const [faces, setFaces] = useState({});
   useEffect(() => {
-    if (!rollingColor) return;
+    if (!rolling) return;
     const timer = setInterval(() => setFaces(old => ({
-      ...old, [rollingColor]: 1 + Math.floor(Math.random() * 6),
+      ...old, [rolling]: 1 + Math.floor(Math.random() * 6),
     })), 80);
     return () => clearInterval(timer);
-  }, [rollingColor]);
+  }, [rolling]);
 
   const [frame,setFrame]=useState(null);
   const shown=useRef(pawns);
   const targetKey=pawns.map(p=>p.id+'='+p.pos).join(',');
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!animateMoves){shown.current=pawns;return;}
     const origin=shown.current;
     const changed=pawns.filter((p,i)=>origin[i]?.id===p.id&&p.pos>origin[i].pos);
@@ -58,18 +60,33 @@ export default function LudoScreen({
     hop();
     return ()=>clearTimeout(timer);
   },[animateMoves,targetKey]);
-  const lastRoll=useRef('');
-  useEffect(()=>{
-    const signature=players.map(p=>p.color+':'+p.diceValue).join(',')+'|'+status;
-    if(animateMoves && lastRoll.current && signature!==lastRoll.current && /rolled|roll.*no legal|three sixes/i.test(status)) ludoSound.dice();
-    lastRoll.current=signature;
-  },[animateMoves,players,status]);
+  const rollSignature = players.map(p => p.color + ':' + p.diceValue).join(',') + '|' + status;
+  const previousRoll = useRef({signature: rollSignature, turn});
+  useEffect(() => {
+    const previous = previousRoll.current;
+    previousRoll.current = {signature: rollSignature, turn};
+    if (!animateMoves || previous.signature === rollSignature || !/rolled|no legal|three sixes/i.test(status)) {
+      setNetworkRoll(null);
+      return;
+    }
+    setNetworkRoll(previous.turn);
+    ludoSound.dice();
+    const timer = setTimeout(() => setNetworkRoll(null), 320);
+    return () => clearTimeout(timer);
+  }, [animateMoves, rollSignature, turn, status]);
   const renderPanel = color => byColor[color] ? (
     <div className="ludo-panel-holder" key={color}>
       <PlayerPanel
         color={color} name={byColor[color].name}
-        value={rollingColor === color ? (faces[color] || 1) : (byColor[color].diceValue || 1)}
-        rolling={rollingColor === color}
+        value={rolling === color ? (faces[color] || 1) : (byColor[color].diceValue || 1)}
+        rolling={rolling === color}
+        cue={turn === color && !winner ? (
+          rolling === color ? 'Rolling' :
+          frame || movingPawnId ? '' :
+          movableIds.length ? 'Choose a pin' :
+          /three sixes|no moves|no legal/i.test(status) ? 'Pass' :
+          canRoll && canRollColor === color ? 'Roll' : ''
+        ) : ''}
         active={turn === color && !winner}
         canRoll={!frame && turn === color && canRoll && canRollColor === color && !winner}
         onRoll={()=>{ludoSound.unlock();onRoll?.(color);}}

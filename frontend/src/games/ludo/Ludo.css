@@ -68,18 +68,20 @@ button { font: inherit; }
 .ludo-panel-row {
   width: var(--board);
   flex-shrink: 0;
-  padding: 0 calc(var(--board) * 0.058);
-  display: flex;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 40% 40%;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 
-.ludo-panel-row.top-row { margin-bottom: calc(var(--board) * 0.016); }
-.ludo-panel-row.bottom-row { margin-top: calc(var(--board) * 0.016); }
+.ludo-panel-row.top-row { margin-bottom: calc(var(--board) * 0.006); }
+.ludo-panel-row.bottom-row { margin-top: calc(var(--board) * 0.006); }
 
 .ludo-panel-holder {
-  width: min(28%, 165px);
+  width: min(64%, 145px);
+  justify-self: center;
   aspect-ratio: 1410 / 718;
   position: relative;
   flex-shrink: 0;
@@ -167,7 +169,9 @@ button { font: inherit; }
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  overflow: hidden;
+  /* A top-row pawn rises above the board art during its hop. */
+  overflow: visible;
+  isolation: isolate;
   user-select: none;
   touch-action: manipulation;
   background: #fff;
@@ -237,30 +241,60 @@ button { font: inherit; }
   will-change: left, top;
 }
 
-.ludo-pin:disabled { cursor: default; }
+.ludo-pin:disabled { cursor: default; pointer-events: none; }
 .ludo-pin.is-movable {
   z-index: 150;
   cursor: pointer;
 }
 
+/* The button is the stationary hit target. Only the token and halo animate. */
 .ludo-pin-art {
-  display: block;
-  width: 62.857%;
-  height: auto;
-  object-fit: contain;
-  user-select: none;
+  position: relative;
+  width: 49%;
+  height: 55%;
+  margin-bottom: 8%;
   pointer-events: none;
-  filter: drop-shadow(0 2px 2px #0006);
-  transform-origin: 50% 94%;
+  transform-origin: 50% 90%;
+  background: radial-gradient(ellipse 39% 16% at 50% 83%, var(--pin-color) 60%, #223045 96%, transparent);
 }
-
-.ludo-pin.is-movable .ludo-pin-art { animation: ludo-ready-bounce 0.85s ease-in-out infinite; }
-.ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) ease-in-out 1 both; }
-
+.ludo-pin-art::before {
+  content: '';
+  position: absolute;
+  width: 66%;
+  aspect-ratio: 1;
+  top: 7%;
+  left: 17%;
+  transform: rotate(-45deg);
+  border-radius: 55% 55% 55% 15%;
+  border: 1px solid #263448;
+  background: radial-gradient(circle at 45% 40%, white, var(--pin-color) 24%, var(--pin-color) 43%, white 53%, #e9edf1 70%);
+}
+.ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) linear both; }
+.ludo-pin.is-movable .ludo-pin-art { animation: ludo-ready-bounce .72s ease-in-out infinite; }
 .ludo-movable-ring {
-  display: none;
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  left: 50%; bottom: 6%;
+  width: 56%; height: 44%;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 2px #a86000, 0 0 8px 3px #ffdf34;
+  animation: ludo-choice-pulse .72s ease-in-out infinite alternate;
 }
-
+@keyframes ludo-choice-pulse {
+  from { transform: translateX(-50%) scale(.82); }
+  to { transform: translateX(-50%) scale(1.06); }
+}
+.ludo-pin.stacked .ludo-movable-ring { width: 90%; height: 75%; bottom: 12%; border-width: 1px; }
+.ludo-dice-cue {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 5; pointer-events: none; background: #19263b; border: 1px solid #ffd249;
+  color: white; border-radius: 6px; padding: 2px 5px; white-space: nowrap;
+  font: 700 clamp(9px,1.7vw,12px)/1.1 system-ui;
+}
+.player-blue .ludo-dice-cue,.player-red .ludo-dice-cue {left: 20%;}
+.player-yellow .ludo-dice-cue,.player-green .ludo-dice-cue {left: 80%;}
 .ludo-winner-overlay { display: none; }
 
 .ludo-status {
@@ -287,7 +321,7 @@ button { font: inherit; }
 
 @keyframes ludo-square-hop {
   0% { transform: translateY(0) scale(1); }
-  45% { transform: translateY(-38%) scale(1.06); }
+  45% { transform: translateY(-58%) scale(1.07); }
   84% { transform: translateY(0) scale(1.06,.93); }
   100% { transform: translateY(0) scale(1); }
 }
@@ -387,8 +421,8 @@ button { font: inherit; }
 
 @media (max-width: 700px) and (orientation: portrait) {
   .ludo-screen { width: 100%; background: #0e1425 url('/images/LudoImages/bg1.jpg') center / cover; }
-  .ludo-screen-stage { --board: 100vw; width: 100%; min-width: 0; padding: 6px 0; }
-  .ludo-panel-holder { width: min(33%, 145px); }
+  .ludo-screen-stage { --board: 97vw; width: 100%; min-width: 0; padding: 6px 0; }
+  .ludo-panel-holder { width: min(72%, 145px); }
   .ludo-image-board { box-shadow: 0 3px 14px #0007; }
   .ludo-header-row { padding: 0 6px; }
 }
@@ -500,19 +534,37 @@ button { font: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ludo-movable-ring { transform: translateX(-50%); animation: none; }
   .ludo-turn-base, .ludo-pin-art, .ludo-end-card, .ludo-victory-image, .ludo-confetti,
   .ludo-dice-button img, .ludo-end-card::before { animation: none !important; }
   .ludo-pin { transition: none !important; }
 }.ludo-mode-options{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 .ludo-turn-arrow {
-  position: absolute; top: 50%; left: 103%; width: 28%; height: auto;
+  position: absolute; top: 50%; left: 100%; width: 22%; height: auto;
   translate: 0 -50%; pointer-events: none; z-index: 4;
-  animation: ludo-point 560ms ease-in-out infinite alternate;
+  animation: ludo-point 205ms ease-in-out infinite alternate;
 }
-.ludo-turn-arrow.from-left { left: auto; right: 103%; scale: -1 1; }
-@keyframes ludo-point { to { transform: translateX(12%); } }
+.ludo-turn-arrow.from-left { left: auto; right: 100%; scale: -1 1; }
+@keyframes ludo-point { to { transform: translateX(70%); } }
 @media (prefers-reduced-motion: reduce) {
   .ludo-turn-arrow { animation: none; }
   .ludo-turn-base { opacity: .3; }
+}
+
+.ludo-image-board .ludo-pin.stacked {
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+.ludo-pin.stacked .ludo-pin-art {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  max-width: 80%;
+  filter: none;
+}
+.ludo-pin.stacked.is-movable .ludo-pin-art {
+  animation: none;
 }

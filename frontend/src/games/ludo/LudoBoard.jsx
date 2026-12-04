@@ -18,7 +18,7 @@ const LABELS = {
   yellow: { left: 80, top: 96.7 },
 };
 
-const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick }) {
+const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMovable, isMoving, onClick }) {
   const lastTouchAt = useRef(0);
   const handleSelect = (e) => {
     e.stopPropagation();
@@ -47,27 +47,25 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick
   return (
     <button
       type="button"
-      className={`ludo-pin ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
+      className={`ludo-pin ${slotWidth ? 'stacked' : ''} ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
       disabled={!isMovable}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       aria-label={`${pawn.color} pin ${pawn.index + 1}${isMovable ? ', move' : ''}`}
       style={{
+        '--pin-color': `var(--ludo-${pawn.color})`,
         left: `${x}%`,
-        top: `${y + PIN_DROP}%`,
-        width: `${PIN_WIDTH}%`,
-        height: `${PIN_HIT_HEIGHT}%`,
+        top: `${y + (slotHeight ? slotHeight / 2 : PIN_DROP)}%`,
+        width: `${slotWidth || PIN_WIDTH}%`,
+        height: `${slotHeight || PIN_HIT_HEIGHT}%`,
         zIndex: isMoving ? 1200 : isMovable ? 999 : 12 + Math.round(y),
       }}
     >
       {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
-      <img
+      <span
         key={isMoving ? pawn.pos : 'rest'}
         className="ludo-pin-art"
-        src={`${IMG}/pin-${pawn.color}-${pawn.index + 1}.png`}
-        alt=""
-        decoding="async"
-        draggable={false}
+        aria-hidden="true"
       />
     </button>
   );
@@ -94,9 +92,17 @@ function LudoBoard({
     return pieces.map(({ p, coord, key, index }) => {
       const count = counts.get(key);
       if (count === 1) return { p, ...coord };
-      const angle = Math.PI + index * 2 * Math.PI / count;
-      return { p, left: coord.left + 1.6 * Math.cos(angle),
-        top: coord.top + 1.3 * Math.sin(angle) };
+      const columns = Math.ceil(Math.sqrt(count));
+      const rows = Math.ceil(count / columns);
+      const row = Math.floor(index / columns);
+      const rowSize = Math.min(columns, count - row * columns);
+      const slotWidth = 6.4 / columns;
+      const slotHeight = 6.4 / rows;
+      return {
+        p, slotWidth, slotHeight,
+        left: coord.left + (index % columns - (rowSize - 1) / 2) * slotWidth,
+        top: coord.top + (row - (rows - 1) / 2) * slotHeight,
+      };
     });
   }, [pawns]);
 
@@ -131,10 +137,12 @@ function LudoBoard({
           </span>
         ) : null
       )}
-      {placed.map(({ p, left, top }) => (
+      {placed.map(({ p, left, top, slotWidth, slotHeight }) => (
         <Pawn
           key={p.id}
           pawn={p}
+          slotWidth={slotWidth}
+          slotHeight={slotHeight}
           x={left}
           y={top}
           isMovable={activeMovable.has(p.id) && p.color === turn && !winner && movingPawnId == null}

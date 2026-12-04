@@ -9,6 +9,7 @@ function PlayerPanel({
   name,
   value = 1,
   rolling = false,
+  cue = '',
   active = false,
   canRoll = false,
   onRoll,
@@ -47,6 +48,7 @@ function PlayerPanel({
           draggable={false}
         />
       </button>
+      {cue && <span className="ludo-dice-cue" aria-hidden="true">{cue}</span>}
       {active && <img className={'ludo-turn-arrow' + (RIGHT_PIN.has(color) ? ' from-left' : '')}
         src={IMG + '/turn-arrow.png'} alt="" aria-hidden="true" draggable={false} />}
     </div>
