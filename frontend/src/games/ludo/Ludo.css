@@ -96,7 +96,7 @@ button { font: inherit; }
   aspect-ratio: 1410 / 718;
   position: relative;
   border-radius: 10px;
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
   transition: box-shadow 0.2s ease, transform 0.2s ease;
@@ -192,11 +192,12 @@ button { font: inherit; }
   z-index: 2;
   pointer-events: none;
   opacity: 0;
-  background: rgba(255, 255, 255, 0.15) !important;
+  background: #000;
+  clip-path: polygon(evenodd, 0 0,100% 0,100% 100%,0 100%,0 0,16.67% 16.67%,16.67% 83.33%,83.33% 83.33%,83.33% 16.67%,16.67% 16.67%,0 0);
   border: 0;
   outline: 0;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18);
-  animation: ludo-house-only-blink 1.55s ease-in-out infinite;
+  animation: ludo-house-only-blink 560ms ease-in-out infinite;
 }
 
 .ludo-base-name {
@@ -230,7 +231,7 @@ button { font: inherit; }
   place-items: end center;
   z-index: 25;
   pointer-events: auto;
-  transition: left 0.215s linear, top 0.215s linear;
+  transition: left var(--ludo-hop) linear, top var(--ludo-hop) linear;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   will-change: left, top;
@@ -254,7 +255,7 @@ button { font: inherit; }
 }
 
 .ludo-pin.is-movable .ludo-pin-art { animation: ludo-ready-bounce 0.85s ease-in-out infinite; }
-.ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop 0.19s cubic-bezier(.2,.75,.25,1) 1 both; }
+.ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) ease-in-out 1 both; }
 
 .ludo-movable-ring {
   display: none;
@@ -286,8 +287,8 @@ button { font: inherit; }
 
 @keyframes ludo-square-hop {
   0% { transform: translateY(0) scale(1); }
-  38% { transform: translateY(-17px) scale(1.14); }
-  72% { transform: translateY(-7px) scale(1.06); }
+  45% { transform: translateY(-38%) scale(1.06); }
+  84% { transform: translateY(0) scale(1.06,.93); }
   100% { transform: translateY(0) scale(1); }
 }
 
@@ -418,7 +419,7 @@ button { font: inherit; }
 .ludo-end-card {
   width: min(94vw, 420px);
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
   border: 3px solid #f5c849;
   border-radius: 24px;
@@ -503,3 +504,15 @@ button { font: inherit; }
   .ludo-dice-button img, .ludo-end-card::before { animation: none !important; }
   .ludo-pin { transition: none !important; }
 }.ludo-mode-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.ludo-turn-arrow {
+  position: absolute; top: 50%; left: 103%; width: 28%; height: auto;
+  translate: 0 -50%; pointer-events: none; z-index: 4;
+  animation: ludo-point 560ms ease-in-out infinite alternate;
+}
+.ludo-turn-arrow.from-left { left: auto; right: 103%; scale: -1 1; }
+@keyframes ludo-point { to { transform: translateX(12%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ludo-turn-arrow { animation: none; }
+  .ludo-turn-base { opacity: .3; }
+}

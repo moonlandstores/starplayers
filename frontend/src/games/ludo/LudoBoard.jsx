@@ -115,6 +115,7 @@ function LudoBoard({
       {turn && !winner && BASES[turn] && (
         <div
           aria-hidden="true"
+          key={turn}
           className="ludo-turn-base"
           style={{ left: `${BASES[turn].left}%`, top: `${BASES[turn].top}%` }}
         />

@@ -1,6 +1,7 @@
 /** Self-contained, original board-game audio effects.
  * No copyrighted samples or external downloads. Lazy audio context for mobile Safari.
  */
+export const HOP_MS = 245;
 let audioCtx = null;
 let soundEnabled = true;
 
@@ -65,14 +66,20 @@ export const ludoSound = {
   isEnabled: () => soundEnabled,
   /** Short rolling click sequence, landing with a little thud. */
   dice: () => play((c, t) => {
-    const spacing = [.0, .046, .094, .137, .179, .224, .267, .309];
-    spacing.forEach((dt, i) => clack(c, t + dt, .86 + .08 * (i % 3), .054 - i * .003));
-    clack(c, t + .365, .76, .067);
+    for (const [dt, pitch, volume] of [[0, 1.6, .12], [.031, 1.25, .075], [.096, 1.45, .11], [.121, .93, .08]]) {
+      clack(c, t + dt, pitch, volume);
+    }
   }),
-  /** One hop + one audible landing; called once per square, not per animation frame. */
-  step: () => play((c,t) => {
-    clack(c,t,1.9,.13);
-    tone(c,t,360,145,.055,.065,'triangle');
+  start: () => play((c, t) => {
+    for (const [beat, pitch] of [[0,392],[.14,494],[.28,587],[.56,784]]) {
+      tone(c, t + beat, pitch, pitch, .22, .065, 'triangle');
+      tone(c, t + beat, 2 * pitch, 2 * pitch, .10, .018, 'sine');
+    }
+  }),
+  step: () => play((c, t) => {
+    const landing = t + HOP_MS * .84 / 1000;
+    clack(c, landing, 1.85, .14);
+    tone(c, landing, 450, 210, .061, .075, 'triangle');
   }),
   six: () => play((c,t) => {
     tone(c,t, 660, 660, .09, .05, 'sine');

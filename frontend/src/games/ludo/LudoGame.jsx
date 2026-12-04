@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
 import { lobbyStatus, socketCommand } from '../shared/playOnline.js';
 import { computerName, seatLabel } from '../shared/playWithBots.js';
-import { ludoSound } from './ludoSound';
+import { HOP_MS, ludoSound } from './ludoSound';
 import {
   COLORS_BY_COUNT,
   createPawns,
@@ -285,7 +285,7 @@ function PracticeLudoGame({ onExit }) {
           safeSound('step');
           const global = getGlobalPos(movedPawn.color, pos);
           if (global != null && SAFE_SQUARES.includes(global)) safeSound('safe');
-          liveAnimationTimer.current = setTimeout(animateStep, 190);
+          liveAnimationTimer.current = setTimeout(animateStep, HOP_MS);
         };
         liveAnimationTimer.current = setTimeout(animateStep, 40);
       } else {
@@ -680,7 +680,6 @@ function PracticeLudoGame({ onExit }) {
             ? [0]
             : Array.from({ length: move.to - move.from }, (_, i) => move.from + i + 1);
         for (const nextPos of stepPositions) {
-          await new Promise((resolve) => delay(resolve, 190));
           if (generation.current !== run) return;
           updateGame((old) => ({
             ...old,
@@ -688,9 +687,10 @@ function PracticeLudoGame({ onExit }) {
             movingPawnId: move.pawnId,
           }));
           safeSound('step');
+          await new Promise((resolve) => delay(resolve, HOP_MS));
+          if (generation.current !== run) return;
           if (move.safe && nextPos === move.to) safeSound('safe');
         }
-        await new Promise((resolve) => delay(resolve, 190));
         if (generation.current !== run) return;
         const current = gameRef.current;
         const updated = completeMove(current.pawns, move);

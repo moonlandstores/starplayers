@@ -47,6 +47,8 @@ function PlayerPanel({
           draggable={false}
         />
       </button>
+      {active && <img className={'ludo-turn-arrow' + (RIGHT_PIN.has(color) ? ' from-left' : '')}
+        src={IMG + '/turn-arrow.png'} alt="" aria-hidden="true" draggable={false} />}
     </div>
   );
 }

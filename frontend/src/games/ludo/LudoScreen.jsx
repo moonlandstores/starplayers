@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {ludoSound} from './ludoSound';
+import {HOP_MS,ludoSound} from './ludoSound';
 import LudoBoard from './LudoBoard';
 import PlayerPanel from './PlayerPanel';
 import './Ludo.css';
@@ -12,6 +12,13 @@ export default function LudoScreen({
   movingPawnId = null, winner = null, onExit, winAmount = null, balance = null,
   animateMoves = false, status = '', modeLabel = 'Practice',
 }) {
+  const started = useRef(false);
+  useEffect(() => {
+    if (!winner && !started.current) {
+      started.current = true;
+      ludoSound.start();
+    }
+  }, [winner]);
   const byColor = Object.fromEntries(players.map(p => [p.color, p]));
   const names = Object.fromEntries(players.map(p => [p.color, p.name]));
   const [faces, setFaces] = useState({});
@@ -42,11 +49,11 @@ export default function LudoScreen({
       shown.current=pieces;
       setFrame({pieces,id:pawn.id});
       ludoSound.step();
-      if(pos<pawn.pos)timer=setTimeout(hop,170);
+      if(pos<pawn.pos)timer=setTimeout(hop,HOP_MS);
       else timer=setTimeout(()=>{
         if(pawns.some((p,i)=>p.pos<origin[i].pos))ludoSound.kill();
         shown.current=pawns;setFrame(null);
-      },170);
+      },HOP_MS);
     }
     hop();
     return ()=>clearTimeout(timer);
@@ -71,7 +78,7 @@ export default function LudoScreen({
   ) : <span key={color} className="ludo-panel-holder is-empty" />;
 
   return (
-    <main className="ludo-screen">
+    <main className="ludo-screen" style={{'--ludo-hop': HOP_MS + 'ms'}}>
       <div className="ludo-screen-stage">
         <div className="ludo-header-row">
           <button className="ludo-exit" type="button" onClick={onExit}>← Exit</button>
