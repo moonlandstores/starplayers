@@ -14,6 +14,33 @@ function panelPrize(b,x){
   const stake=Math.round(b.amount*100), gross=Math.floor(stake*Math.round(x*100)/100);
   return (gross-Math.floor(Math.max(0,gross-stake)*(b.feePercent||0)/100))/100;
 }
+// Keep listening for the original receipt even after starting the HTTP fallback.
+function sendPatangAction(socket, body) {
+  return new Promise((resolve, reject) => {
+    let httpStarted = false;
+    let socketDone = false;
+    let httpError;
+    function fallback() {
+      if (httpStarted) return;
+      httpStarted = true;
+      api("/patang", body).then(resolve, error => {
+        httpError = error;
+        if (socketDone) reject(error);
+      });
+    }
+    const timer = setTimeout(fallback, 600);
+    socket.timeout(2500).emit("patang:action", body, (error, reply) => {
+      clearTimeout(timer);
+      socketDone = true;
+      if (!error && reply?.snapshot) return resolve(reply);
+      if (!error && reply?.status && !httpStarted) {
+        return reject(Object.assign(Error(reply.message), {status:reply.status}));
+      }
+      if (httpError) return reject(httpError);
+      fallback();
+    });
+  });
+}
 function Panel({ index, s, online, submit, modal }) {
   const [amount, setAmount] = useState("100"),
     [tab, setTab] = useState("Bet"),
@@ -39,7 +66,7 @@ function Panel({ index, s, online, submit, modal }) {
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    const quote100 = active ? Math.round(live * 100) : undefined;
+    const quote100 = active ? Math.round(multiplier(elapsed(s)) * 100) : undefined;
     setPending({round:s.id, quoteAmount:active ? panelPrize(current,quote100/100) : null, kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
@@ -99,7 +126,7 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-  const label = pending ? ({cash:"Cash out bheja",cancel:"Cancel bheja",bet:"Bet bheji"}[pending.kind]) : active
+  const label = pending ? ({cash:"EXITED",cancel:"Cancelling…",bet:pending.queued ? "Agli udaan · Bet sent" : "Bet sent"}[pending.kind]) : active
     ? "Cash Out"
     : bet
       ? "Cancel"
@@ -111,7 +138,7 @@ function Panel({ index, s, online, submit, modal }) {
       <header>
         <b>
           PATANG {index + 1}
-          {exiting ? " · EXITED" : won && !queued && !pending ? " · CASHED OUT" : pending ? " · REQUEST" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+          {exiting ? " · EXITED" : won && !queued && !pending ? " · CASHED OUT" : pending?.kind === "bet" ? " · BET SENT" : pending ? " · CANCELLING" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
@@ -590,22 +617,11 @@ export default function PatangGame({ onExit }) {
     try {
       const body = { ...cmd, fast:true, key: crypto.randomUUID() };
       audio.play("tap");
-      let res;
-      let sent = performance.now();
-      try {
-        const socket = connectSocket();
-        if (fastSocket.current && subscribed.current && socket.connected) {
-          const ack = await new Promise(resolve =>
-            socket.timeout(600).emit("patang:action", body, (err, reply) => resolve(err ? null : reply)));
-          if (ack?.status) throw Object.assign(Error(ack.message), {status:ack.status});
-          if (ack?.snapshot) res = ack;
-        }
-        if (!res) res = await api("/patang", body);
-      } catch (e) {
-        if (e.status) throw e;
-        sent = performance.now();
-        res = await api("/patang", body);
-      }
+      const sent = performance.now();
+      const socket = connectSocket();
+      const res = fastSocket.current && subscribed.current && socket?.connected
+        ? await sendPatangAction(socket, body)
+        : await api("/patang", body);
       notify(res.message.replace(/([\d,.]+) coins?\b/gi, "₹$1"));
       audio.play(cmd.kind);
       if (res.snapshot) {
