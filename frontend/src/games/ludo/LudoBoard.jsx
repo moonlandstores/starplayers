@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { getPawnCoord } from './ludoCoords';
 
 const IMG = '/images/LudoImages';
-const PIN_WIDTH = 8.8; // Exact original pin-image proportion.
+const PIN_WIDTH = 14; // Enlarged tap target for reliable phone selection.
+const PIN_HIT_HEIGHT = 14;
 const PIN_DROP = 3.6; // Original bottom-of-pin alignment.
 const BASES = {
   red: { left: 0, top: 0 },
@@ -18,11 +19,29 @@ const LABELS = {
 };
 
 const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick }) {
+  const lastTouchAt = useRef(0);
   const handleSelect = (e) => {
     e.stopPropagation();
     if (isMovable) {
       onClick?.(pawn);
     }
+  };
+  const handlePointerDown = (e) => {
+    if (e.pointerType !== 'mouse') {
+      // iOS Safari can defer/drop click after a dice animation. Handle the
+      // actual touch immediately and suppress its follow-up synthetic click.
+      e.preventDefault();
+      lastTouchAt.current = Date.now();
+      handleSelect(e);
+    }
+  };
+  const handleClick = (e) => {
+    if (Date.now() - lastTouchAt.current < 700) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    handleSelect(e);
   };
 
   return (
@@ -30,18 +49,20 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, isMovable, isMoving, onClick
       type="button"
       className={`ludo-pin ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
       disabled={!isMovable}
-      onClick={handleSelect}
+      onPointerDown={handlePointerDown}
+      onClick={handleClick}
       aria-label={`${pawn.color} pin ${pawn.index + 1}${isMovable ? ', move' : ''}`}
       style={{
         left: `${x}%`,
         top: `${y + PIN_DROP}%`,
         width: `${PIN_WIDTH}%`,
+        height: `${PIN_HIT_HEIGHT}%`,
         zIndex: isMoving ? 1200 : isMovable ? 999 : 12 + Math.round(y),
       }}
     >
       {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
       <img
-        key={isMoving?pawn.pos:"rest"}
+        key={isMoving ? pawn.pos : 'rest'}
         className="ludo-pin-art"
         src={`${IMG}/pin-${pawn.color}-${pawn.index + 1}.png`}
         alt=""
@@ -63,6 +84,12 @@ function LudoBoard({
 }) {
   const placed = useMemo(() => {
     const locations = new Map();
+    const stackOffsets = [
+      { x: -1.6, y: -1.1 },
+      { x: 1.6, y: 1.1 },
+      { x: -1.6, y: 1.1 },
+      { x: 1.6, y: -1.1 },
+    ];
     return pawns.map((p) => {
       const coord = getPawnCoord(p.color, p.pos, p.index);
       // Small separation only when multiple pins are on the same track square.
@@ -70,8 +97,8 @@ function LudoBoard({
         p.pos === -1 ? p.id : `${Math.round(coord.left * 100)}:${Math.round(coord.top * 100)}`;
       const duplicate = locations.get(placeKey) || 0;
       locations.set(placeKey, duplicate + 1);
-      const wiggle = p.pos >= 0 ? duplicate * 0.9 : 0;
-      return { p, left: coord.left + wiggle, top: coord.top - wiggle };
+      const offset = p.pos >= 0 ? stackOffsets[duplicate % stackOffsets.length] : { x: 0, y: 0 };
+      return { p, left: coord.left + offset.x, top: coord.top + offset.y };
     });
   }, [pawns]);
 

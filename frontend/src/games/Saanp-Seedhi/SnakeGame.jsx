@@ -88,19 +88,7 @@ function loadProfile() {
   }
 }
 
-let demoRollCounter = 0;
-
-function diceFair(context = {}) {
-  demoRollCounter += 1;
-
-  if (context.playerId === 'blue' && demoRollCounter <= 3) {
-    return demoRollCounter % 2 === 0 ? 6 : 5;
-  }
-
-  if (context.playerId === 'blue' && (context.stake || 0) >= 25) {
-    return demoRollCounter % 2 === 0 ? 1 : 2;
-  }
-
+function diceFair() {
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     const output = new Uint32Array(1);
     const max = 2 ** 32 - (2 ** 32 % 6);
@@ -635,10 +623,7 @@ function PracticeSnakeGame({ onExit }) {
     putGame((v) => ({ ...v, phase: 'rolling', moveEffect: null }));
     await delay(400);
     if (lifecycle.current !== ticket) return;
-    const roll = diceFair({
-      playerId: player.id,
-      stake: activeEntryRef.current,
-    });
+    const roll = diceFair();
     const started = beginDice({ ...gameRef.current, phase: 'ready' }, roll);
     putGame(started.game);
     await delay(230);
@@ -1079,7 +1064,7 @@ function PracticeSnakeGame({ onExit }) {
               </span>
               <div className="snk-player-meta">
                 <strong>{p.name}</strong>
-                <span>Tile {p.pos} {p.shields ? '🛡' : ''}</span>
+              <span><i className="snk-color-key" style={{ '--seat-color': COLOR_HEX[p.color] }} /> {p.color.toUpperCase()} · Tile {p.pos} {p.shields ? '🛡' : ''}</span>
               </div>
               {active.id === p.id ? <span className="snk-active-dot" /> : null}
             </div>

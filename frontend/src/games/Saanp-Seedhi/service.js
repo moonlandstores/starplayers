@@ -1,0 +1,187 @@
+'use strict';
+const crypto=require('node:crypto');
+const {WAIT,findWaiting,ready}=require('./matchmaking');
+const fail=(status,message)=>Object.assign(Error(message),{status});
+async function makeService(){const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};const rooms=new Map(),members=new Map(),presence=new Map(),invites=new Map();
+ const active=id=>{const r=rooms.get(members.get(id));return r&&r.stage!=='cancelled'?r:null;};
+ const touch=(r,patch)=>{const now=Date.now(),merged={...r,...patch};const animationPending=merged.gameType==='snake'&&(merged.pendingSnakeSteps?.length||merged.landingPending);const settleDelay=merged.game?.moveEffect?700:100;const n={...merged,revision:r.revision+1,updatedAt:now,nextAt:now+(animationPending?(merged.landingPending?settleDelay:120):800),turnDeadline:now+30000};rooms.set(r.code,n);return n;};
+ const join=(r,u)=>{const p={id:u.id,name:String(u.name||'Player').slice(0,20),computer:false,color:engines[r.gameType].colors(r.count).find(c=>!r.players.some(x=>x.color===c)),diceValue:1};members.set(u.id,r.code);return touch(r,ready({...r,players:[...r.players,p]},engines[r.gameType]));};
+ function tick(now=Date.now()){for(const [code,r] of rooms){if(now-r.createdAt>3600000||now-r.updatedAt>900000){rooms.delete(code);for(const p of r.players)if(members.get(p.id)===code)members.delete(p.id);continue;}const e=engines[r.gameType];if(r.stage==='waiting'){const n=ready(r,e,now);if(n!==r)touch(r,n);continue;}if(r.stage!=='playing')continue;try{const expired=e.expire?.(r)||r;if(expired!==r){touch(r,expired);continue;}if(r.gameType==='snake'&&e.animate&&(r.pendingSnakeSteps?.length||r.landingPending)&&now>=r.nextAt){touch(r,e.animate(r));continue;}const p=e.turn(r);if(p.computer&&now>=r.nextAt)touch(r,e.bot(r,p));else if(!p.computer&&now>=(r.gameType==='snake'?r.game.turnDeadline:r.turnDeadline))touch(r,e.timeout(r));}catch(err){console.error('board room error',err.message);touch(r,{stage:'cancelled',status:'Room closed due to an engine error.'});}}for(const [id,p] of presence)if(now-p.at>20000)presence.delete(id);for(const [id,i] of invites)if(now-i.at>60000)invites.delete(id);}
+ function snapshot(r,id){if(!r)return null;const me=r.players.find(p=>p.id===id);const {host,players,...rest}=r;return {...rest,players:players.map(p=>({id:p.computer?null:p.id,name:p.name,color:p.color,computer:p.computer,diceValue:p.diceValue})),meColor:me?.color,isHost:host===id,rematchVotes:(r.votes||[]).length,humans:players.filter(p=>!p.computer).length,votes:undefined};}
+ function create(u,b){tick();if(active(u.id))throw fail(409,'Leave or resume your current room first.');const game=b.game,count=b.count,size=game==='snake'?b.size:0;if(!engines[game]||![2,3,4].includes(count)||game==='snake'&&![60,100].includes(size)||!['online','friends'].includes(b.mode))throw fail(400,'Invalid table.');const found=b.mode==='online'?findWaiting(rooms,{game,count,size,id:u.id}):null;if(found)return join(found,u);if(rooms.size>=500)throw fail(503,'All rooms busy.');const r={code:crypto.randomBytes(6).toString('hex').toUpperCase(),host:u.id,gameType:game,count,size,mode:b.mode,players:[],stage:'waiting',revision:0,deadline:Date.now()+WAIT,createdAt:Date.now(),updatedAt:Date.now(),votes:[],status:'Waiting for players'};rooms.set(r.code,r);return join(r,u);}
+ function leave(id){const r=active(id);if(!r)return;members.delete(id);if(r.stage==='waiting'){const players=r.players.filter(p=>p.id!==id);touch(r,{players,host:players[0]?.id||null,stage:players.length?'waiting':'cancelled'});}else touch(r,{stage:'cancelled',status:'A player left the free match.'});}
+ function act(u,b){tick();const r=active(u.id);if(!r||r.code!==b.code)throw fail(404,'Room unavailable');if(b.action==='leave'){leave(u.id);return null;}if(b.revision!==r.revision)throw fail(409,'Room updated; try again.');const e=engines[r.gameType];if(b.action==='rematch'){if(r.stage!=='finished')throw fail(409,'Match not finished');const votes=[...new Set([...(r.votes||[]),u.id])];return touch(r,votes.length===r.players.filter(p=>!p.computer).length?{...e.start(r),votes:[]}:{votes});}if(!['roll','move','card'].includes(b.action)||r.stage!=='playing'||e.turn(r)?.id!==u.id)throw fail(409,'Not your turn');try{return touch(r,e.action(r,e.turn(r),b));}catch(err){throw fail(err.status||400,err.message);}}
+ function ping(u,game){tick();presence.set(u.id,{id:u.id,name:u.name,game,at:Date.now()});return [...presence.values()].filter(p=>p.game===game).length;}
+ function invite(u,target,game){tick();const r=active(u.id);if(!r||r.gameType!==game||r.mode!=='friends'||r.stage!=='waiting')throw fail(409,'Create a private waiting room first.');if(target===u.id||presence.get(target)?.game!==game||active(target))throw fail(409,'Player not available.');const id=crypto.randomUUID();invites.set(id,{id,from:u.id,name:u.name,to:target,code:r.code,game:r.gameType,at:Date.now()});return id;}
+ function accept(u,id,game){tick();const i=invites.get(id),r=i&&rooms.get(i.code);if(!i||i.to!==u.id||!r||r.gameType!==game||r.stage!=='waiting'||r.players.length>=r.count||active(u.id))throw fail(409,'Invite expired or room unavailable.');invites.delete(id);return join(r,u);}
+ function byCode(u,code,game){tick();const r=rooms.get(String(code).toUpperCase());if(!r||r.gameType!==game||r.mode!=='friends'||r.stage!=='waiting'||r.players.length>=r.count||active(u.id))throw fail(409,'Room unavailable.');return join(r,u);}
+ return {tick,active,snapshot,create,act,ping,invite,accept,byCode,leave,onlineCount:game=>[...presence.values()].filter(p=>p.game===game).length,available:(id,game)=>presence.get(id)?.game===game&&!active(id),online:id=>presence.has(id),incoming:(id,game)=>[...invites.values()].filter(i=>i.to===id&&i.game===game).map(({id,name,code,game})=>({id,name,code,game}))};}
+module.exports={makeService};
+
+// Cash rooms live in Firestore. Buffer writes until all wallet and room reads
+// finish so every seat and receipt can commit in one Firestore transaction.
+async function makeCashService(store) {
+  const {cashWalletPath,debitGameEntry,settleGameEntry}=require('../game-wallet');
+  const {fill}=require('./bots');
+  const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};
+  const botBank='board-house';
+  const roomPath=code=>'cashBoardRooms/'+code;
+  const member=id=>'cashBoardMembers/'+id;
+  const pool=r=>'cashBoardQueues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
+  const terminal=r=>['finished','cancelled'].includes(r.stage);
+  const codeOK=c=>typeof c==='string' && /^[A-F0-9]{24}$/.test(c);
+  function transaction(fn) {
+    return store.tx(async raw=>{
+      const writes=new Map();
+      const t={get:p=>writes.has(p)?writes.get(p):raw.get(p),set:(p,v)=>writes.set(p,v),delete:p=>writes.set(p,null)};
+      const result=await fn(t);
+      for(const [p,v] of writes) {if(v===null) raw.delete(p); else raw.set(p,v);}
+      return result;
+    });
+  }
+  function seat(r,p) {
+    return {playerId:p.computer?botBank:p.id,game:r.gameType,roundId:r.code,betId:r.code+'-'+p.color};
+  }
+  function save(t,r) {
+    r.revision++;
+    t.set(roomPath(r.code),r);
+    const timer='cashBoardTimers/'+r.code;
+    if(terminal(r)) t.delete(timer);
+    else t.set(timer,{code:r.code,priority:-r.dueAt});
+    return r;
+  }
+  function schedule(r) {
+    const player=engines[r.gameType].turn(r);
+    r.dueAt=Date.now()+(player.computer?900:r.gameType==='snake'?12000:30000);
+    if(r.gameType==='snake') r.dueAt=Math.min(r.dueAt,r.game.matchDeadline,r.game.turnDeadline);
+    return r;
+  }
+  async function settle(t,r,winners) {
+    // A tied or cancelled match returns each funded seat's entry.
+    const win=winners?.length===1?r.players.find(p=>p.color===winners[0]):null;
+    if(winners?.length===1&&!win) throw fail(500,'Winner missing from board');
+    const pot=r.stakePaise*r.players.length;
+    const fee=win?Math.floor(pot*r.feePercent/100):0;
+    for(const p of r.players) {
+      const kind=!win?'refund':p.color===win.color?'payout':'loss';
+      await settleGameEntry(t,{...seat(r,p),kind,prizePaise:kind==='payout'?pot-fee:0});
+    }
+    r.settlement={potPaise:pot,feePaise:fee,prizePaise:win?pot-fee:0,winnerColor:win?.color??null,refunded:!win};
+    return r;
+  }
+  async function begin(t,r) {
+    const engine=engines[r.gameType];
+    if(r.players.length<r.count) {
+      const needed=(r.count-r.players.length)*r.stakePaise;
+      const bank=await t.get(cashWalletPath(botBank));
+      if(r.mode==='friends'||(bank?.cashPaise??0)<needed) {
+        r.stage='cancelled';r.status='Table expired. Entry refunded.';
+        return settle(t,r,null);
+      }
+      const full=fill(r,engine.colors(r.count));
+      for(const bot of full.players.filter(p=>p.computer)) {
+        await debitGameEntry(t,{...seat(r,bot),stakePaise:r.stakePaise});
+      }
+      r=full;
+    }
+    return schedule({...engine.start(r),status:'Match started',startedAt:Date.now()});
+  }
+  async function next(t,r,action,u) {
+    if(r.stage==='waiting') return begin(t,r);
+    const e=engines[r.gameType],turn=e.turn(r);
+    let n=e.expire?.(r)||r;
+    if(n.stage!=='finished') {
+      if(action) {
+        if(turn?.id!==u.id || !['roll','move','card'].includes(action.action))throw fail(409,'Invalid turn');
+        n=e.action(r,turn,action);
+      } else {
+        // Play the timed-out human turn server-side as well, so a disconnect
+        // cannot prevent the remaining players from completing the game.
+        n=e.bot(r,turn);
+      }
+    }
+    if(n.stage==='finished')return settle(t,n,r.gameType==='ludo'?[n.winner]:n.game.winnerIds);
+    return schedule(n);
+  }
+  async function advance(code) {
+    return transaction(async t=>{
+      const r=await t.get(roomPath(code));
+      if(!r||terminal(r)||Date.now()<r.dueAt)return r;
+      return save(t,await next(t,r));
+    });
+  }
+  async function state(uid) {
+    const m=await store.get(member(uid));
+    if(!m)return null;
+    const r=await store.get(roomPath(m.code));
+    if(!r || !r.players.some(p=>!p.computer&&p.id===uid))return null;
+    return !terminal(r)&&Date.now()>=r.dueAt?advance(r.code):r;
+  }
+  async function command(u,b) {
+    if(!b||!['ludo','snake'].includes(b.game)||typeof b.requestId!=='string'||
+       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(b.requestId))throw fail(400,'Invalid command ID or game');
+    const isEntry=['create','join'].includes(b.action);
+    if(b.action!=='create'&&!codeOK(b.code))throw fail(400,'Invalid room code');
+    const id=crypto.randomBytes(12).toString('hex').toUpperCase();
+    const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
+    return transaction(async t=>{
+      const receipt='cashBoardOps/'+u.id+'-'+b.requestId;
+      const old=await t.get(receipt);
+      if(old) {
+        if(old.signature!==signature)throw fail(409,'Command ID already used');
+        return t.get(roomPath(old.code));
+      }
+      const m=await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
+      let r;
+      if(isEntry) {
+        const [player,config,fees]=await Promise.all([t.get('players/'+u.id),t.get('settings/practice'),t.get('settings/localGameFees')]);
+        if(!player?.firstCashDeposit||!player.password||player.suspended||player.archived||config?.games?.[b.game]===false)
+          throw fail(403,'Cash game unavailable');
+        if(active&&!terminal(active))throw fail(409,'Resume your current paid room');
+        if(!Number.isSafeInteger(b.stakePaise)||b.stakePaise<1||b.stakePaise>10000000)throw fail(400,'Invalid entry in paise');
+        if(b.action==='join') r=await t.get(roomPath(b.code));
+        else {
+          if(![2,3,4].includes(b.count)||!['friends','online','bots'].includes(b.mode)||
+             (b.game==='snake'&&![60,100].includes(b.size)))throw fail(400,'Invalid table');
+          const feePercent=fees?.rates?.[b.game]?.[b.count]??15;
+          if(!Number.isInteger(feePercent)||feePercent<0||feePercent>30)throw fail(409,'Invalid server fee');
+          r={code:id,gameType:b.game,count:b.count,size:b.game==='snake'?b.size:0,mode:b.mode,stakePaise:b.stakePaise,
+            feePercent,host:u.id,stage:'waiting',players:[],revision:0,createdAt:Date.now(),status:'Waiting for players'};
+          r.dueAt=r.createdAt+(r.mode==='friends'?60000:WAIT);
+          if(r.mode==='online') {
+            const q=await t.get(pool(r)),other=q&&await t.get(roomPath(q.code));
+            if(other?.stage==='waiting'&&other.dueAt>Date.now()&&other.players.length<other.count)r=other;
+            else t.set(pool(r),{code:r.code});
+          }
+        }
+        if(!r||r.stage!=='waiting'||r.dueAt<=Date.now()||r.gameType!==b.game||r.stakePaise!==b.stakePaise||
+           r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Table or fee changed');
+        const color=engines[b.game].colors(r.count).find(c=>!r.players.some(p=>p.color===c));
+        if(!color)throw fail(409,'Table full');
+        const p={id:u.id,name:String(u.name||'Player').slice(0,20),computer:false,color,diceValue:1};
+        await debitGameEntry(t,{...seat(r,p),stakePaise:r.stakePaise});
+        r={...r,players:[...r.players,p]};
+        t.set(member(u.id),{code:r.code});
+        if(r.players.length===r.count||r.mode==='bots')r=await begin(t,r);
+      }else{
+        r=active;
+        if(!r||r.code!==b.code||r.gameType!==b.game||terminal(r)||r.revision!==b.revision)throw fail(409,'Refresh match state');
+        if(b.action==='leave'&&r.stage==='waiting'){
+          r={...r,stage:'cancelled',status:'Waiting table closed. Entries refunded.'};
+          r=await settle(t,r,null);
+        }else{
+          if(r.stage!=='playing'||Date.now()>=r.dueAt)throw fail(409,'Refresh match state');
+          r=await next(t,r,b,u);
+        }
+      }
+      t.set(receipt,{signature,code:r.code});
+      return save(t,r);
+    });
+  }
+  async function tick() {
+    const timers=await store.list('cashBoardTimers',{limit:100,sort:'priority'});
+    await Promise.all(timers.filter(row=>-row.priority<=Date.now()).map(row=>advance(row.code)));
+  }
+  return {state,command,tick};
+}
+module.exports.makeCashService=makeCashService;
