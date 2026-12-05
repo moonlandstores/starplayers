@@ -8,7 +8,7 @@ import './MatkaPractice.css';
 
 export const marketNames={kalyan:'Kalyan',mumbai:'Main Mumbai'};
 export const predictionNames={OPEN:'Open',CLOSE:'Close',JODI:'Jodi',OPEN_PANNA:'Open panna',CLOSE_PANNA:'Close panna'};
-const displayStatus={pending:'Pending',correct:'Jeet',incorrect:'Haar',cancelled:'Cancelled'};
+const displayStatus={pending:'Pending',correct:'Win',incorrect:'Loss',cancelled:'Cancelled'};
 
 export function ResultLine({result}){
   if(result && result.CLOSE_PANNA==null)return <div className="mp-result">{result.OPEN_PANNA} – {result.OPEN}* – ***<small>Open panna {result.OPEN_PANNA} · Open ank {result.OPEN} · Close pending</small></div>;
@@ -30,42 +30,59 @@ function Entries({entries=[]}){
 function downloadSlip(round){
   const rows=round.predictions;
   const canvas=document.createElement('canvas');
-  canvas.width=840;
-  canvas.height=322+rows.length*56;
+  const width=1000, firstRow=340, rowHeight=66;
+  const rowsEnd=firstRow+rowHeight*rows.length;
+  canvas.width=width;
+  canvas.height=rowsEnd+200;
   const ctx=canvas.getContext('2d');
-  if(!ctx) throw new Error('PNG generate nahi hui. Dobara try karein.');
+  if(!ctx)throw new Error('Canvas unavailable');
+  const forest='#30472a', cream='#faf9f2', ink='#202a2d', gold='#f2be55';
+  const timestamp=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true});
   const rupees=n=>'₹'+n.toLocaleString('en-IN');
-  function text(value,x,y,size,color,bold=false,align='left'){
-    ctx.fillStyle=color;
-    ctx.font=(bold?'700 ':'400 ')+size+'px system-ui, sans-serif';
-    ctx.textAlign=align;
-    ctx.fillText(value,x,y);
+  function text(value,x,y,size,color,weight=500,align='left'){
+    ctx.font=weight+' '+size+'px system-ui, sans-serif';
+    ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(value,x,y);
   }
-  ctx.fillStyle='#141c2a';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.fillStyle='#edc271';
-  ctx.fillRect(0,0,canvas.width,8);
-  text('StarPlayers',40,69,48,'#f4ce85',true);
-  text('https://starplayers.onrender.com',42,106,24,'#c5d2df');
-  text(marketNames[round.market]+' · Bet slip',40,172,36,'#ffffff',true);
-  const date=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(round.createdAt);
-  text(date+' IST',42,209,22,'#c5d2df');
-  text('Type',42,253,22,'#f4ce85',true);
-  text('Number',390,253,22,'#f4ce85',true);
-  text('Amount',798,253,22,'#f4ce85',true,'right');
+  function rounded(x,y,w,h,r){
+    ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+  }
+  ctx.fillStyle=forest;ctx.fillRect(0,0,width,canvas.height);
+  // Layered ink, ivory and gold curves across the top of the slip.
+  ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(width,0);
+  ctx.lineTo(width,117);ctx.bezierCurveTo(731,180,590,-40,0,132);ctx.fill();
+  ctx.fillStyle=cream;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(width,0);
+  ctx.lineTo(width,87);ctx.bezierCurveTo(690,170,535,-61,0,146);ctx.fill();
+  ctx.fillStyle=ink;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(width,0);
+  ctx.lineTo(width,62);ctx.bezierCurveTo(704,129,541,-103,0,72);ctx.fill();
+
+  rounded(54,166,330,70,35);ctx.lineWidth=2.5;ctx.strokeStyle=gold;ctx.stroke();
+  text('StarPlayers',219,214,42,gold,650,'center');
+  text('https://starplayers.onrender.com',56,269,23,cream);
+  text(marketNames[round.market],946,203,38,cream,700,'right');
+  text('Matka bet slip',946,241,24,gold,500,'right');
+  text('Bet type',74,324,23,cream,700);
+  text('Number',317,324,23,cream,700,'center');
+  text('Placed on (IST)',434,324,23,cream,700);
+  text('Amount',924,324,23,cream,700,'right');
   let total=0,complete=true;
-  rows.forEach((entry,index)=>{
-    const top=267+index*56;
-    if(index%2===0){ctx.fillStyle='#202c3e';ctx.fillRect(24,top,792,56);}
+  rows.forEach((entry,i)=>{
+    const top=firstRow+i*rowHeight, color=i%2?cream:ink;
+    if(i%2===0){rounded(54,top,892,rowHeight-4,13);ctx.fillStyle=cream;ctx.fill();}
     const amount=entry.selectionCoins??entry.spentCoins;
-    if(amount==null)complete=false;
-    else total+=amount;
-    text(predictionNames[entry.type],42,top+38,27,'#ffffff');
-    text(entry.number,390,top+38,29,'#ffffff',true);
-    text(amount==null?'—':rupees(amount),798,top+38,27,'#ffffff',false,'right');
+    if(amount==null)complete=false;else total+=amount;
+    const at=new Date(entry.at);
+    const placed=entry.at!=null&&Number.isFinite(at.getTime())?timestamp.format(at):'—';
+    text(predictionNames[entry.type],74,top+40,26,color);
+    text(String(entry.number),317,top+40,27,color,700,'center');
+    text(placed,434,top+40,22,color);
+    text(amount==null?'—':rupees(amount),924,top+40,26,color,650,'right');
   });
-  text(rows.length+' saved',42,canvas.height-17,24,'#c5d2df');
-  if(complete)text('Total  '+rupees(total),798,canvas.height-17,28,'#f4ce85',true,'right');
+  text(rows.length+' bets',74,rowsEnd+73,25,cream);
+  rounded(592,rowsEnd+25,354,70,10);ctx.fillStyle=gold;ctx.fill();
+  text('Total',616,rowsEnd+71,27,ink,600);
+  text(complete?rupees(total):'—',922,rowsEnd+73,34,ink,750,'right');
   const link=document.createElement('a');
   link.download='StarPlayers-'+round.market+'-'+round.id+'.png';
   link.href=canvas.toDataURL('image/png');
@@ -159,7 +176,7 @@ export default function MatkaGame(){
             <label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
             <button onClick={()=>{setDate('');setMarketFilter('all');}}>Clear filters</button>
           </div>
-          {data?.simulation&&<div className="mp-history-summary"><span>Used <b>{totals.used}</b></span><span>Returned <b>{totals.returned}</b></span><span>Net <b>{totals.returned-totals.used}</b></span><span>Correct / incorrect <b>{totals.correct} / {totals.incorrect}</b></span></div>}
+          {data?.simulation&&<div className="mp-history-summary"><span>Used <b>{totals.used}</b></span><span>Returned <b>{totals.returned}</b></span><span>Net <b>{totals.returned-totals.used}</b></span><span>Wins / losses <b>{totals.correct} / {totals.incorrect}</b></span></div>}
           {history.length?history.map(r=><article className="mp-history" key={r.id}><strong>{marketNames[r.market]} · {day(r.createdAt)}</strong><ResultLine result={r.result}/><Entries entries={(r.predictions||[]).filter(p=>!date||day(p.at||r.createdAt)===date)}/></article>):<p>No matching predictions.</p>}
         </section>
       ) : !market ? (
