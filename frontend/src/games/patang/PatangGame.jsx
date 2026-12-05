@@ -41,14 +41,49 @@ function sendPatangAction(socket, body) {
     });
   });
 }
-function Panel({ index, s, online, submit, modal }) {
+function Flight({ s, online, submit, modal }) {
+  const [frame, setFrame] = useState(null);
+  useEffect(() => {
+    if (s.phase !== "flying") return;
+    let raf, last;
+    function draw() {
+      const x = multiplier(elapsed(s));
+      if (x !== last) {
+        last = x;
+        setFrame({ id:s.id, x });
+      }
+      raf = requestAnimationFrame(draw);
+    }
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [s]);
+  const live = s.phase === "cut" ? s.crash : s.phase === "waiting" ? 1
+    : frame?.id === s.id ? frame.x : multiplier(elapsed(s));
+  return (<>
+            <Stage displayX={live} snapshot={s} online={online} />
+            <div className="pu-panels">
+              {[0, 1].map((i) => (
+                <Panel
+                  key={i}
+                  live={live}
+                  index={i}
+                  s={s}
+                  online={online}
+                  submit={submit}
+                  modal={modal}
+                />
+              ))}
+            </div>
+  </>);
+}
+function Panel({ index, live, s, online, submit, modal }) {
   const [amount, setAmount] = useState("100"),
     [tab, setTab] = useState("Bet"),
     [target, setTarget] = useState("2.00");
   const [enabled, enable] = useState(false),
     [auto, setAuto] = useState(false);
-  const [pending, setPending] = useState(null),
-    [live, setLive] = useState(1);
+  const [pending, setPending] = useState(null);
+  const pointerSent = useRef(false);
   const last = useRef(0),
     lock = useRef(false),
     button = useRef();
@@ -66,7 +101,7 @@ function Panel({ index, s, online, submit, modal }) {
   async function act(automatic = false) {
     if (lock.current || !online) return false;
     lock.current = true;
-    const quote100 = active ? Math.round(multiplier(elapsed(s)) * 100) : undefined;
+    const quote100 = active ? Math.round(live * 100) : undefined;
     setPending({round:s.id, quoteAmount:active ? panelPrize(current,quote100/100) : null, kind, amount:Number(amount), queued:!waiting});
     const id = active || waiting ? s.id : s.nextId;
     const ok = await submit({
@@ -104,13 +139,6 @@ function Panel({ index, s, online, submit, modal }) {
     act(true);
   }, [s, auto, online]);
   useEffect(() => {
-    if (!active) return;
-    const tick = () => setLive(multiplier(elapsed(s)));
-    tick();
-    const t = setInterval(tick, 90);
-    return () => clearInterval(t);
-  }, [s, active]);
-  useEffect(() => {
     const key = (e) => {
       if (
         e.code === "Space" &&
@@ -126,7 +154,7 @@ function Panel({ index, s, online, submit, modal }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [modal, index]);
-  const label = pending ? ({cash:"EXITED",cancel:"Cancelling…",bet:pending.queued ? "Agli udaan · Bet sent" : "Bet sent"}[pending.kind]) : active
+  const label = pending ? ({cash:"EXIT BHEJA",cancel:"Cancelling…",bet:pending.queued ? "Agli udaan · Bet sent" : "Bet sent"}[pending.kind]) : active
     ? "Cash Out"
     : bet
       ? "Cancel"
@@ -138,7 +166,7 @@ function Panel({ index, s, online, submit, modal }) {
       <header>
         <b>
           PATANG {index + 1}
-          {exiting ? " · EXITED" : won && !queued && !pending ? " · CASHED OUT" : pending?.kind === "bet" ? " · BET SENT" : pending ? " · CANCELLING" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
+          {exiting ? " · EXIT BHEJA" : won && !queued && !pending ? " · CASHED OUT" : pending?.kind === "bet" ? " · BET SENT" : pending ? " · CANCELLING" : active ? " · HAWA MEIN" : queued ? " · QUEUED" : ""}
         </b>
         <div className="pu-switch">
           {["Bet", "Auto"].map((v) => (
@@ -206,9 +234,16 @@ function Panel({ index, s, online, submit, modal }) {
           className="pu-action"
           disabled={showExit || !!pending || !online}
           style={showExit ? {opacity:1, cursor:"default", background:"#24433e", color:"#eafffa"} : pending ? {opacity:1, cursor:"default"} : undefined}
-          onClick={() => act()}
+          onPointerDown={event => {
+            pointerSent.current = active && event.isPrimary && event.button === 0;
+            if (pointerSent.current) act();
+          }}
+          onClick={event => {
+            if (!pointerSent.current || event.detail === 0) act();
+            pointerSent.current = false;
+          }}
         >
-          <strong>{showExit ? (won ? "CASHED OUT" : "EXITED") : label}</strong>
+          <strong>{showExit ? (won ? "CASHED OUT" : "EXIT BHEJA") : label}</strong>
           <small>
             {units(
               showExit ? (won ? current.paid : pending.quoteAmount) : active
@@ -486,9 +521,12 @@ export default function PatangGame({ onExit }) {
           localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,30).map(({id,x}) => ({id,x}))));
         } catch { /* Storage can be unavailable in private browsing. */ }
       }
+      if (prev?.id === v.id && prev.phase === "cut" && v.phase !== "cut") {
+        v = {...v, phase:"cut", crash:prev.crash, nextRoundAt:prev.nextRoundAt, history:prev.history};
+      }
       latest.current = v;
       applied.current = n;
-      v.anchor = (performance.now() + t) / 2;
+      v.anchor = performance.now();
       if (v.phase !== "cut") seen.current[v.id] ??= v.hash;
       seen.current[v.nextId] ??= v.nextHash;
       delete seen.current[v.id - 101];
@@ -538,18 +576,22 @@ export default function PatangGame({ onExit }) {
     const account = frame => {
       if (mounted.current) accept(frame, ++seq.current, performance.now());
     };
+    const onCut = frame => {
+      const prev = latest.current;
+      if (!prev || frame.id !== prev.id || prev.phase === "cut") return;
+      accept({...prev,...frame},++seq.current,performance.now());
+    };
+    socket.on("patang:cut", onCut);
     socket.on("patang:account", account);
     const table = frame => {
       if (document.hidden || !mounted.current) return;
       const prev=latest.current;
       if (!prev || frame.revision < prev.revision) return;
       if (frame.handStamp !== prev.handStamp) {
-        const phaseKey = frame.id + frame.phase;
-        if (last.current !== phaseKey && frame.now >= prev.now) {
-          audio.round(frame.phase,frame.now-frame.start,true);
-          last.current=phaseKey;
+        if (prev.id === frame.id && frame.phase === "cut") {
+          accept({...prev,...frame,handStamp:prev.handStamp},++seq.current,performance.now());
         }
-        if (!actions.current || prev.id !== frame.id) refresh();
+        if (frame.phase === "cut" || !actions.current || prev.id !== frame.id) refresh();
         return;
       }
       accept({...prev,...frame},++seq.current,performance.now());
@@ -590,6 +632,7 @@ export default function PatangGame({ onExit }) {
       applied.current = ++seq.current;
       clearInterval(t);
       clearTimeout(timer.current);
+      socket.off("patang:cut", onCut);
       socket.off("patang:account", account);
       socket.off("connect", watch);
       socket.off("disconnect",disconnected);socket.off("patang:table",table);
@@ -685,19 +728,7 @@ export default function PatangGame({ onExit }) {
                 ↺
               </button>
             </div>
-            <Stage snapshot={s} online={online} />
-            <div className="pu-panels">
-              {[0, 1].map((i) => (
-                <Panel
-                  key={i}
-                  index={i}
-                  s={s}
-                  online={online}
-                  submit={submit}
-                  modal={modal}
-                />
-              ))}
-            </div>
+            <Flight s={s} online={online} submit={submit} modal={modal} />
             <footer className="pu-foot">
               <span>
                 {s.unit === "coins" ? "Practice wallet · INR" : "StarPlayers wallet · INR"}{fee>0&&" · Profit commission "+fee+"%"}

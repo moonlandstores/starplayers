@@ -97,7 +97,29 @@ function createEngine(
     });
     initialized = true;
   }
+  // Hold only the matching ticket while an earlier manual exit is in flight.
+  // The unguessable ticket is private. The transaction still validates ownership.
+  const arrivals = new Map();
+  function holdCash(cmd, at) {
+    if (cmd?.kind !== "cash" || typeof cmd.ticket !== "string" ||
+        !/^[a-f0-9-]{36}$/i.test(cmd.ticket) || ![1,2].includes(cmd.panel) ||
+        !Number.isSafeInteger(cmd.round)) return () => {};
+    const key = [cmd.round,cmd.panel,cmd.ticket].join(":");
+    const group = arrivals.get(key) || new Set();
+    const arrival = {at};
+    group.add(arrival);
+    arrivals.set(key,group);
+    return () => {
+      group.delete(arrival);
+      if (!group.size && arrivals.get(key) === group) arrivals.delete(key);
+    };
+  }
   async function action(id, cmd, compact = false, session = null, sessionDoc = null, receivedAt = clock()) {
+    const release = holdCash(cmd,receivedAt);
+    try { return await transact(id,cmd,compact,session,sessionDoc,receivedAt); }
+    finally { release(); }
+  }
+  async function transact(id, cmd, compact = false, session = null, sessionDoc = null, receivedAt = clock()) {
     if (
       ![1, 2].includes(cmd.panel) ||
       !Number.isSafeInteger(cmd.round) ||
@@ -296,6 +318,8 @@ function createEngine(
   }
   // Each settlement owns its wallet, bet and personal history in one transaction.
   function due(s, b, now) {
+    const group = arrivals.get([s.live.id,b.panel,b.ticket].join(":"));
+    if (group && [...group].some(({at}) => at >= s.start && at < cutAt(s))) return false;
     return (
       b.status === "open" &&
       (now >= cutAt(s) ||
@@ -439,7 +463,7 @@ function createEngine(
       delay: next.length ? Math.min(...next) - now : 20,
     };
   }
-  return { action, tick: advance, view, schedule, snapshot };
+  return { action, holdCash, tick: advance, view, schedule, snapshot };
 }
 function install({ app, store, wrap, auth, patangActionSession = auth, rate, local, cashEnabled }) {
   const engine = createEngine(store, local, Date.now, round, cashEnabled);
@@ -457,7 +481,16 @@ function install({ app, store, wrap, auth, patangActionSession = auth, rate, loc
   let mirror = () => {};
   app.post(
     "/api/patang",
-    (req, res, next) => { req.patangArrival = Date.now(); next(); },
+    (req, res, next) => {
+      req.patangArrival = Date.now();
+      if (req.body?.kind === "cash") {
+        const release = engine.holdCash(req.body, req.patangArrival);
+        const deadline = setTimeout(release, 10000);
+        deadline.unref();
+        res.once("close", () => { clearTimeout(deadline); release(); });
+      }
+      next();
+    },
     wrap(patangActionSession),
     rate(120, 60000),
     wrap(async (req, res) => {
@@ -529,6 +562,26 @@ function install({ app, store, wrap, auth, patangActionSession = auth, rate, loc
         watcher.socket.emit("patang:table", frames.get(watcher.id));
       }
     }
+    let cutTimer, scheduledRound;
+    function scheduleCut(state) {
+      if (scheduledRound === state.live.id) return;
+      scheduledRound = state.live.id;
+      clearTimeout(cutTimer);
+      const id = state.live.id, crash = state.live.x, deadline = cutAt(state);
+      function announce() {
+        const now = Date.now();
+        if (now < deadline) {
+          cutTimer = setTimeout(announce, deadline - now);
+          cutTimer.unref();
+          return;
+        }
+        for (const watcher of watchers.values()) {
+          if (watcher.expires > now)
+            watcher.socket.emit("patang:cut", {id,phase:"cut",crash,now,nextRoundAt:deadline+CUT});
+        }
+      }
+      announce();
+    }
     let timer,
       running = false,
       dirty = false,
@@ -544,6 +597,7 @@ function install({ app, store, wrap, auth, patangActionSession = auth, rate, loc
       let delay = 1000;
       try {
         const state = await engine.tick();
+        scheduleCut(state);
         const next = engine.schedule(state);
         delay = next.delay;
         if (previous !== next.key) {
@@ -570,6 +624,7 @@ function install({ app, store, wrap, auth, patangActionSession = auth, rate, loc
     loop();
     return () => {
       stopped = true;
+      clearTimeout(cutTimer);
       clearTimeout(timer);
     };
   };

@@ -44,7 +44,7 @@ function kite(g, sprites, x, y, size, angle, t) {
 }
 function Layer({name, className}) {
   return <img src={asset(name)} alt="" draggable={false} className={className}
-    style={{background:"transparent", opacity:1, clipPath:"none", transform:"none", pointerEvents:"none", objectFit:"fill"}} />;
+    style={{background:"transparent", opacity:1, clipPath:"none", pointerEvents:"none", objectFit:"fill"}} />;
 }
 // Coordinates are fractions of the stage. One full wave takes eight seconds.
 function flightPosition(ms) {
@@ -61,7 +61,7 @@ function flightPosition(ms) {
 function crossingTime(x) {
   return Math.ceil(x <= 64 ? 8370 * Math.log2(x) : 50220 + 5390 * Math.log2(x / 64) / Math.log2(100 / 64));
 }
-export default function Stage({ snapshot: s, online }) {
+export default function Stage({ snapshot: s, displayX, online }) {
   const ref = useRef(),
     current = useRef(),
     title = useRef(),
@@ -74,11 +74,9 @@ export default function Stage({ snapshot: s, online }) {
     let w,
       h,
       frame,
-      last = -1,
-      lastHud = -Infinity,
-      lastPhase = "";
+      last = -1;
     const sprites = {
-      body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"),
+      body: loadSprite(MAIN_KITE), tail: loadSprite("poonch"), line: loadSprite("dor"),
       spark: loadSprite("chamak"), pull: loadSprite("flyer-pull"), cut: loadSprite("flyer-cut")
     };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -107,11 +105,9 @@ export default function Stage({ snapshot: s, online }) {
       const flightMs = cut ? crossingTime(x) : Math.max(0, ms);
       const flight = flightPosition(flightMs);
       const sinceCut = cut ? Math.max(0, ms - flightMs) : 0;
-      const fall = Math.min(1, sinceCut / 1950);
-      const flutter = reduced ? 0 : Math.sin(fall * Math.PI * 5) * Math.sin(Math.PI * fall);
-      const ground = .91;
-      const px = flight.x + .055 * fall + .043 * flutter;
-      let py = flight.y + (ground - flight.y) * fall ** 1.45;
+      const fall = Math.min(1.5, sinceCut / 1250);
+      const px = flight.x + .075 * fall;
+      let py = flight.y + .95 * fall * fall;
       if (p === "waiting" && !reduced && ms > -1000 && ms < 0)
         py -= .018 * Math.sin(Math.PI * (1 + ms / 1000)) ** 2;
 
@@ -131,36 +127,12 @@ export default function Stage({ snapshot: s, online }) {
       const gripX = pullWidth * .42, gripY = -height * .65;
       const anchorX = feetX + gripX * Math.cos(lean) - gripY * Math.sin(lean);
       const anchorY = feetY + gripX * Math.sin(lean) + gripY * Math.cos(lean);
-      // Split the same sagging curve halfway, so both ends start at the cut.
-      const originalX = flight.x * w, originalY = flight.y * h;
-      const controlX = (anchorX + originalX) / 2;
-      const controlY = (anchorY + originalY) / 2 + .06 * h;
-      const ax = (anchorX + controlX) / 2, ay = (anchorY + controlY) / 2;
-      const bx = (originalX + controlX) / 2, by = (originalY + controlY) / 2;
-      const midX = (ax + bx) / 2, midY = (ay + by) / 2;
-      g.save();
-      g.strokeStyle = "rgba(255,232,187,.85)";
-      g.lineWidth = Math.max(1, Math.min(1.7, w / 650));
-      g.lineCap = "round";
-      g.beginPath();
-      g.moveTo(anchorX, anchorY);
-      if (!cut) {
-        g.quadraticCurveTo(controlX, controlY, sx, sy);
-      } else {
-        const slack = 1 - Math.exp(-sinceCut / 300);
-        const sway = reduced ? 0 : Math.sin(sinceCut / 140) * (1 - fall) * slack;
-        const handEndX = midX + (anchorX + .035*w - midX) * slack;
-        const handEndY = midY + (Math.min(.96*h, anchorY + .16*h) - midY) * slack;
-        g.quadraticCurveTo(ax + (anchorX - ax)*slack + sway*w*.012,
-          ay + (handEndY - ay)*slack, handEndX, handEndY);
-        g.moveTo(sx, sy);
-        const kiteEndY = Math.min(.98*h, sy + .15*h);
-        g.quadraticCurveTo(bx + (sx - bx)*slack, by + (kiteEndY - by)*slack,
-          midX + (sx - .04*w - midX)*slack - sway*w*.022,
-          midY + (kiteEndY - midY)*slack);
+      if (ready(sprites.line) && (!cut || sinceCut < 420)) {
+        const endX = flight.x * w, endY = cut ? flight.y * h : sy;
+        g.globalAlpha = cut ? 1 - sinceCut / 420 : 1;
+        g.drawImage(sprites.line, anchorX, endY, endX - anchorX, anchorY - endY);
+        g.globalAlpha = 1;
       }
-      g.stroke();
-      g.restore();
       if (ready(actor)) {
         const width = height * actor.naturalWidth / actor.naturalHeight;
         g.save();
@@ -175,7 +147,8 @@ export default function Stage({ snapshot: s, online }) {
         sy,
         size,
         0.12 +
-          (cut ? .52 * flutter + .78 * fall : 0.09 * Math.sin(sec * 2)),
+          0.09 * Math.sin(sec * 2) +
+          (cut ? sinceCut / 260 : 0),
         sec * 4,
       );
       if (p === "flying" && !reduced) {
@@ -189,18 +162,14 @@ export default function Stage({ snapshot: s, online }) {
           }
         }
       }
-      // Keep motion on requestAnimationFrame; text and tint need fewer DOM writes.
-      if (p === lastPhase && t - lastHud < 40) return;
-      lastPhase = p;
-      lastHud = t;
       const label =
         p === "waiting"
           ? Math.max(1, Math.ceil(-ms / 1000)) + "s"
           : x.toFixed(2) + "x";
-      if (title.current.textContent !== label)
+      if (p === "waiting" && title.current && title.current.textContent !== label)
         title.current.textContent = label;
       night.current.style.opacity = Math.min(0.7, Math.log2(x) * 0.12);
-      if (p === "waiting") meter.current.style.transform =
+      meter.current.style.transform =
         "scaleX(" + Math.max(0, Math.min(1, 1 + ms / 6000)) + ")";
     }
     frame = requestAnimationFrame(draw);
@@ -213,8 +182,8 @@ export default function Stage({ snapshot: s, online }) {
     <section className={"pu-stage " + s.phase} aria-label="Live udaan" style={{backgroundImage: `url(${asset("aasman-shaam")})`, backgroundSize:"100% 100%"}}>
       <div className="pu-night" ref={night} />
       <Layer className="pu-sun" name="suraj" />
-      <Layer className="pu-cloud c1" name="baadal" />
-      <Layer className="pu-cloud c2" name="baadal" />
+      <div className="pu-cloud-track distant" aria-hidden="true" />
+      <div className="pu-cloud-track near" aria-hidden="true" />
       <Layer className="pu-far f1" name="door-ki-patang-neeli" />
       <Layer className="pu-far f2" name="door-ki-patang-hari" />
       <Layer className="pu-far f3" name="door-ki-patang-sunahri" />
@@ -224,7 +193,7 @@ export default function Stage({ snapshot: s, online }) {
       <div className="pu-center">
         {s.phase === "cut" && <b>KAI PO CHE!</b>}
         {s.phase === "waiting" && <b>Agli udaan</b>}
-        <strong ref={title} />
+        {s.phase === "waiting" ? <strong key="clock" ref={title} /> : <strong key="multiplier">{displayX.toFixed(2)}x</strong>}
         <small>
           {!online
             ? "Connection wapas aa raha hai…"
@@ -239,7 +208,7 @@ export default function Stage({ snapshot: s, online }) {
         </div>
       </div>
       <footer>
-        <b>LIVE UDAAN</b>
+        <b>UDAAN #{s.id}</b>
         <b>{s.players} KHILADI</b>
       </footer>
     </section>
