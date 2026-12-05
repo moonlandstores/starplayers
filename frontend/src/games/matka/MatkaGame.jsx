@@ -26,6 +26,52 @@ function Entries({entries=[]}){
     : <p className="mp-muted">No predictions yet.</p>;
 }
 
+function downloadSlip(round){
+  const rows=round.predictions;
+  const canvas=document.createElement('canvas');
+  canvas.width=840;
+  canvas.height=322+rows.length*56;
+  const ctx=canvas.getContext('2d');
+  if(!ctx) throw new Error('PNG generate nahi hui. Dobara try karein.');
+  const rupees=n=>'₹'+n.toLocaleString('en-IN');
+  function text(value,x,y,size,color,bold=false,align='left'){
+    ctx.fillStyle=color;
+    ctx.font=(bold?'700 ':'400 ')+size+'px system-ui, sans-serif';
+    ctx.textAlign=align;
+    ctx.fillText(value,x,y);
+  }
+  ctx.fillStyle='#141c2a';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#edc271';
+  ctx.fillRect(0,0,canvas.width,8);
+  text('StarPlayers',40,69,48,'#f4ce85',true);
+  text('https://starplayers.onrender.com',42,106,24,'#c5d2df');
+  text(marketNames[round.market]+' · Bet slip',40,172,36,'#ffffff',true);
+  const date=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(round.createdAt);
+  text(date+' IST',42,209,22,'#c5d2df');
+  text('Type',42,253,22,'#f4ce85',true);
+  text('Number',390,253,22,'#f4ce85',true);
+  text('Amount',798,253,22,'#f4ce85',true,'right');
+  let total=0,complete=true;
+  rows.forEach((entry,index)=>{
+    const top=267+index*56;
+    if(index%2===0){ctx.fillStyle='#202c3e';ctx.fillRect(24,top,792,56);}
+    const amount=entry.selectionCoins??entry.spentCoins;
+    if(amount==null)complete=false;
+    else total+=amount;
+    text(predictionNames[entry.type],42,top+38,27,'#ffffff');
+    text(entry.number,390,top+38,29,'#ffffff',true);
+    text(amount==null?'—':rupees(amount),798,top+38,27,'#ffffff',false,'right');
+  });
+  text(rows.length+' saved',42,canvas.height-17,24,'#c5d2df');
+  if(complete)text('Total  '+rupees(total),798,canvas.height-17,28,'#f4ce85',true,'right');
+  const link=document.createElement('a');
+  link.download='StarPlayers-'+round.market+'-'+round.id+'.png';
+  link.href=canvas.toDataURL('image/png');
+  document.body.append(link);
+  try{link.click();}finally{link.remove();}
+}
+
 export default function MatkaGame(){
   const {market:raw}=useParams(),market=Object.hasOwn(marketNames,raw)?raw:null,historyPage=raw==='history';
   const [data,setData]=useState(null),[type,setType]=useState('OPEN'),[selected,setSelected]=useState([]),[selectionCoins,setSelectionCoins]=useState('10'),[filter,setFilter]=useState(''),[date,setDate]=useState(''),[marketFilter,setMarketFilter]=useState('all'),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -96,7 +142,6 @@ export default function MatkaGame(){
 
       <div className="mp-topline">
         <strong>{data?.simulation?`₹${(data.coins??0).toLocaleString()}`:`${data?.points||0} score points`}</strong>
-        <p className="mp-muted">{data?.simulation?'Practice only · Shared game wallet':'Practice only'}</p>
       </div>
 
       {historyPage ? (
@@ -150,6 +195,9 @@ export default function MatkaGame(){
 
           <section className="mp-card">
             <h3>Your saved predictions</h3>
+            {saved.length>0&&<button type="button" onClick={()=>{
+              try{downloadSlip(round);}catch{setMessage('Slip download nahi hui. Dobara try karein.');}
+            }}>Download bet slip (PNG)</button>}
             <Entries entries={saved}/>
             <Link className="mp-history-link" to="/matka/history">View full prediction history →</Link>
           </section>
