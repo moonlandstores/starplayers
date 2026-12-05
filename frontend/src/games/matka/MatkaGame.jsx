@@ -8,9 +8,10 @@ import './MatkaPractice.css';
 
 export const marketNames={kalyan:'Kalyan',mumbai:'Main Mumbai'};
 export const predictionNames={OPEN:'Open',CLOSE:'Close',JODI:'Jodi',OPEN_PANNA:'Open panna',CLOSE_PANNA:'Close panna'};
-const displayStatus={pending:'Pending',correct:'Correct',incorrect:'Incorrect',cancelled:'Cancelled'};
+const displayStatus={pending:'Pending',correct:'Jeet',incorrect:'Haar',cancelled:'Cancelled'};
 
 export function ResultLine({result}){
+  if(result && result.CLOSE_PANNA==null)return <div className="mp-result">{result.OPEN_PANNA} – {result.OPEN}* – ***<small>Open panna {result.OPEN_PANNA} · Open ank {result.OPEN} · Close pending</small></div>;
   return result
     ? <div className="mp-result">{result.OPEN_PANNA} – {result.JODI} – {result.CLOSE_PANNA}<small>Result • Open {result.OPEN} / Close {result.CLOSE}</small></div>
     : <p className="mp-muted">Result not published</p>;
@@ -22,7 +23,7 @@ const ank=n=>[...n].reduce((a,b)=>a+Number(b),0)%10;
 
 function Entries({entries=[]}){
   return entries.length
-    ? <div className="mp-entrylist">{entries.map((p,i)=><div key={p.submissionId ? p.submissionId+key(p) : i}><strong>{predictionNames[p.type]} · {p.number}{p.selectionCoins!=null&&<small>{p.spentCoins!=null?'Used':'Selected'}: ₹{p.selectionCoins}</small>}</strong><span className={'mp-state '+p.status}>{displayStatus[p.status]} {p.spentCoins!=null?` · Returned ₹${p.returnedCoins||0}`:p.points?` · +${p.points} point(s)`:''}</span></div>)}</div>
+    ? <div className="mp-entrylist">{entries.map((p,i)=><div key={p.submissionId ? p.submissionId+key(p) : i}><strong>{predictionNames[p.type]} · {p.number}{p.selectionCoins!=null&&<small>{p.spentCoins!=null?'Used':'Selected'}: ₹{p.selectionCoins}</small>}</strong><span className={'mp-state '+p.status}>{displayStatus[p.status]} {p.spentCoins!=null&&p.status!=='pending'?` · Returned ₹${p.returnedCoins||0}`:p.points?` · +${p.points} point(s)`:''}</span></div>)}</div>
     : <p className="mp-muted">No predictions yet.</p>;
 }
 
@@ -194,7 +195,7 @@ export default function MatkaGame(){
                 <button disabled={busy||!draft.length||(sim&&total>data.coins)}>{busy?'Saving…':'Confirm'}</button>
               </form>
             ) : (
-              <p>{round?.state==='locked'?'Predictions closed. Waiting for result.':round?.state==='published'?'Result published.':'Waiting for admin to create a round.'}</p>
+              <p>{round?.state==='locked'?(round.result?'Open published. Waiting for Close result.':'Predictions closed. Waiting for Open result.'):round?.state==='published'?'Result published.':'Waiting for admin to create a round.'}</p>
             )}
             <p role="status">{message}</p>
           </section>

@@ -13,8 +13,8 @@ const {balancePath,balanceOf}=require('./game-wallet');
 const scoreRules=Object.freeze({OPEN:9,CLOSE:9,JODI:90,SINGLE:150,DOUBLE:300,TRIPLE:600});
 const multiplier=(type,number,rules=scoreRules)=>type.endsWith('PANNA')?rules[new Set(number).size===3?'SINGLE':new Set(number).size===2?'DOUBLE':'TRIPLE']:rules[type];
 const asEntries=e=>Array.isArray(e)?e:e?[e]:[];
-const view=(r,id)=>r?{id:r.id,market:r.market,state:r.state,createdAt:r.createdAt,lockedAt:r.lockedAt||null,publishedAt:r.publishedAt||null,result:r.result||null,prediction:asEntries(r.entries?.[id])[0]||null,predictions:asEntries(r.entries?.[id]),simulation:!!r.simulation,rules:r.rules||null,feePercent:r.feePercent||0,count:Object.values(r.entries||{}).reduce((n,e)=>n+asEntries(e).length,0)}:null;
-function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScoring=false,localAccess=localScoring}){
+const view=(r,id)=>r?{id:r.id,market:r.market,state:r.state,createdAt:r.createdAt,lockedAt:r.lockedAt||null,closeAvailableAt:r.closeAvailableAt||null,publishedAt:r.publishedAt||null,result:r.result||null,prediction:asEntries(r.entries?.[id])[0]||null,predictions:asEntries(r.entries?.[id]),simulation:!!r.simulation,rules:r.rules||null,feePercent:r.feePercent||0,count:Object.values(r.entries||{}).reduce((n,e)=>n+asEntries(e).length,0)}:null;
+function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScoring=false,localAccess=localScoring,clock=Date.now}){
  const aut=wrap(auth),staffAuth=wrap(adminAuth),adm=wrap((req,res,next)=>{if(!isAdmin(req.player))throw fail(403,'Admin access required');return next();});
  const broadcast=()=>app.locals?.broadcastMatka?.();
  const marketOf=m=>{if(!markets.includes(m))throw fail(400,'Invalid practice market');return m;};
@@ -66,6 +66,60 @@ function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScori
    res.json({ok:true});
  }));
  app.post('/api/admin/matka/lock',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{const m=marketOf(req.body.market);await store.tx(async t=>{const r=await getCurrent(t,m);if(!r||r.id!==req.body.id)throw fail(409,'Round changed');if(r.state==='locked')return;if(r.state!=='open')throw fail(409,'Round already published');t.set(round(r.id),{...r,state:'locked',lockedAt:Date.now()});t.set(`adminAudit/${r.id}_lock`,{at:Date.now(),actor:req.player.id,action:'matka_sample_locked',target:r.id});});broadcast();res.json({ok:true});}));
- app.post('/api/admin/matka/publish',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{const m=marketOf(req.body.market),result=results(req.body.open,req.body.close);const out=await store.tx(async t=>{const r=await getCurrent(t,m);if(!r||r.id!==req.body.id)throw fail(409,'Round changed');if(r.state==='published'){if(r.result.OPEN_PANNA===result.OPEN_PANNA&&r.result.CLOSE_PANNA===result.CLOSE_PANNA)return {duplicate:true};throw fail(409,'Published result is immutable');}if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');const entries={...r.entries};const winners=Object.keys(entries).filter(uid=>asEntries(entries[uid]).some(p=>result[p.type]===p.number));const sim=localScoring&&r.simulation;const accounts=await Promise.all(winners.map(uid=>t.get(player(uid))));const balances=sim?await Promise.all(winners.map(uid=>t.get(balancePath(uid)))):[];for(const [uid,raw] of Object.entries(entries)){entries[uid]=asEntries(raw).map(p=>{const correct=result[p.type]===p.number;const gross=correct?(p.spentCoins||0)*(p.multiplier||1):0;const fee=sim&&correct?Math.round(Math.max(0,gross-(p.spentCoins||0))*(r.feePercent||0)/100*100)/100:0;const net=sim?Math.round((gross-fee)*100)/100:(correct?1:0);return {...p,status:correct?'correct':'incorrect',points:net,...(sim?{feeCoins:fee,returnedCoins:net}:{})};});}for(let i=0;i<winners.length;i++){const u=accounts[i];if(!u)throw fail(409,'Missing practice account');const earned=entries[winners[i]].reduce((a,p)=>a+p.points,0);if(sim){t.set(balancePath(winners[i]),{coins:Math.round((balanceOf(balances[i])+earned)*100)/100});}else t.set(player(winners[i]),{...u,matkaPoints:(u.matkaPoints||0)+earned});}t.set(round(r.id),{...r,entries,result,state:'published',publishedAt:Date.now()});t.set(`adminAudit/${r.id}_publish`,{at:Date.now(),actor:req.player.id,action:'matka_sample_published',target:r.id});return {duplicate:false};});if(!out.duplicate)broadcast();res.json(out);}));
+ // Settle only predictions whose result is known in this phase.
+ async function settlePhase(t,r,result){
+   const entries={};
+   const awards=[];
+   const sim=localScoring&&r.simulation;
+   for(const [uid,raw] of Object.entries(r.entries)){
+     let earned=0;
+     entries[uid]=asEntries(raw).map(p=>{
+       if((p.status&&p.status!=='pending')||!Object.hasOwn(result,p.type))return p;
+       const correct=result[p.type]===p.number;
+       const stake=p.spentCoins||0;
+       const gross=correct?stake*(p.multiplier||1):0;
+       const fee=sim&&correct?Math.round(Math.max(0,gross-stake)*(r.feePercent||0))/100:0;
+       const net=sim?Math.round((gross-fee)*100)/100:Number(correct);
+       earned+=net;
+       return {...p,status:correct?'correct':'incorrect',points:net,...(sim?{feeCoins:fee,returnedCoins:net}:{})};
+     });
+     if(earned)awards.push({uid,earned});
+   }
+   const balances=await Promise.all(awards.map(a=>t.get(sim?balancePath(a.uid):player(a.uid))));
+   awards.forEach(({uid,earned},i)=>{
+     if(sim)t.set(balancePath(uid),{coins:Math.round((balanceOf(balances[i])+earned)*100)/100});
+     else{
+       if(!balances[i])throw fail(409,'Missing practice account');
+       t.set(player(uid),{...balances[i],matkaPoints:(balances[i].matkaPoints||0)+earned});
+     }
+   });
+   return entries;
+ }
+ app.post('/api/admin/matka/publish-open',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{
+   const m=marketOf(req.body.market),open=req.body.open;
+   if(typeof open!=='string'||!/^\d{3}$/.test(open))throw fail(400,'Enter three digits for Open panna.');
+   const out=await store.tx(async t=>{
+     const r=await getCurrent(t,m);
+     if(!r||r.id!==req.body.id)throw fail(409,'Round changed');
+     if(r.result?.OPEN_PANNA!=null){
+       if(r.result.OPEN_PANNA===open)return {duplicate:true};
+       throw fail(409,'Open panna is already published');
+     }
+     if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');
+     const at=clock();
+     const result={OPEN_PANNA:open,OPEN:digit(open)};
+     const entries=await settlePhase(t,r,result);
+     t.set(round(r.id),{...r,result,entries,openPublishedAt:at,closeAvailableAt:at+2*60*60*1000});
+     t.set(`adminAudit/${r.id}_open`,{at,actor:req.player.id,action:'matka_open_published',target:r.id});
+     return {duplicate:false};
+   });
+   if(!out.duplicate)broadcast();
+   res.json(out);
+ }));
+ app.post('/api/admin/matka/publish',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{const m=marketOf(req.body.market);const out=await store.tx(async t=>{const r=await getCurrent(t,m);if(!r||r.id!==req.body.id)throw fail(409,'Round changed');const open=r.result?.OPEN_PANNA;
+   if(open==null)throw fail(409,'Publish Open panna first.');
+   if(req.body.open!==undefined&&req.body.open!==open)throw fail(409,'Published Open panna cannot be changed.');
+   const result=results(open,req.body.close);
+   if(r.state==='published'){if(r.result.OPEN_PANNA===result.OPEN_PANNA&&r.result.CLOSE_PANNA===result.CLOSE_PANNA)return {duplicate:true};throw fail(409,'Published result is immutable');}if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');if(!r.closeAvailableAt||clock()<r.closeAvailableAt)throw fail(409,'Close panna opens two hours after Open publication.');const entries=await settlePhase(t,r,result);t.set(round(r.id),{...r,entries,result,state:'published',publishedAt:Date.now()});t.set(`adminAudit/${r.id}_publish`,{at:Date.now(),actor:req.player.id,action:'matka_sample_published',target:r.id});return {duplicate:false};});if(!out.duplicate)broadcast();res.json(out);}));
 }
 module.exports={matkaRoutes,results};
