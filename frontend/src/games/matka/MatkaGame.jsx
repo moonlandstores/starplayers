@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {io} from 'socket.io-client';
 import {Link,useParams} from 'react-router-dom';
 import {api,refreshGameWallet,flushGameWallet} from '../../practice';
@@ -22,7 +22,7 @@ const ank=n=>[...n].reduce((a,b)=>a+Number(b),0)%10;
 
 function Entries({entries=[]}){
   return entries.length
-    ? <div className="mp-entrylist">{entries.map(p=><div key={key(p)}><strong>{predictionNames[p.type]} · {p.number}{p.selectionCoins!=null&&<small>{p.spentCoins!=null?'Used':'Selected'}: ₹{p.selectionCoins}</small>}</strong><span className={'mp-state '+p.status}>{displayStatus[p.status]} {p.spentCoins!=null?` · Returned ₹${p.returnedCoins||0}`:p.points?` · +${p.points} point(s)`:''}</span></div>)}</div>
+    ? <div className="mp-entrylist">{entries.map((p,i)=><div key={p.submissionId ? p.submissionId+key(p) : i}><strong>{predictionNames[p.type]} · {p.number}{p.selectionCoins!=null&&<small>{p.spentCoins!=null?'Used':'Selected'}: ₹{p.selectionCoins}</small>}</strong><span className={'mp-state '+p.status}>{displayStatus[p.status]} {p.spentCoins!=null?` · Returned ₹${p.returnedCoins||0}`:p.points?` · +${p.points} point(s)`:''}</span></div>)}</div>
     : <p className="mp-muted">No predictions yet.</p>;
 }
 
@@ -95,9 +95,10 @@ export default function MatkaGame(){
   useEffect(()=>{setType('OPEN');setSelected([]);setSelectionCoins('10');setFilter('');setMessage('');},[market,round?.id]);
 
   const saved=round?.predictions||[];
-  const max=Math.max(0,20-saved.length);
-  const savedKeys=new Set(saved.map(key));
-  const draft=selected.filter(p=>!savedKeys.has(key(p)));
+  const max=20;
+  const draft=selected;
+  const attempt=useRef(null);
+  const submitting=useRef(false);
   const length=type==='JODI'?2:type.endsWith('PANNA')?3:1;
   const numbers=Array.from({length:length===3?1000:length===2?100:10},(_,i)=>String(i).padStart(length,'0')).filter(n=>n.includes(filter));
   const validCoins=/^\d{1,5}$/.test(selectionCoins)&&Number(selectionCoins)>=1&&Number(selectionCoins)<=10000;
@@ -111,25 +112,30 @@ export default function MatkaGame(){
   const simpleTypes=useMemo(()=>Object.entries(predictionNames),[]);
 
   function toggle(number){
-    if(!validCoins)return;
     const p={type,number,selectionCoins:Number(selectionCoins)};
-    if(savedKeys.has(key(p)))return;
-    setSelected(old=>old.some(x=>key(x)===key(p))?old.map(x=>key(x)===key(p)?p:x):old.length<max?[...old,p]:old);
+    setSelected(old=>{
+      if(old.some(x=>key(x)===key(p)))return old.filter(x=>key(x)!==key(p));
+      return validCoins&&old.length<max?[...old,p]:old;
+    });
   }
 
   async function submit(e){
     e.preventDefault();
-    if(busy||!round||!draft.length)return;
+    if(submitting.current||!round||!draft.length)return;
+    submitting.current=true;
     setBusy(true);
     setMessage('');
     try{
-      await api('/matka/predict',{market,id:round.id,predictions:draft});
-      await reload();
+      const signature=JSON.stringify([market,round.id,draft]);
+      if(attempt.current?.signature!==signature)attempt.current={signature,id:crypto.randomUUID()};
+      await api('/matka/predict',{market,id:round.id,predictions:draft,submissionId:attempt.current.id});
+      attempt.current=null;
       setSelected([]);
-      setMessage('Saved. You can add more while the round is open.');
+      setMessage('Saved. Choose numbers for your next bet.');
+      await reload();
     }catch(e){
       setMessage(e.message);
-    }finally{setBusy(false);}
+    }finally{submitting.current=false;setBusy(false);}
   }
 
   return <main className="mp-page" style={{backgroundImage:`linear-gradient(#080d18db,#080d18ef),url(${bg})`}}>
@@ -165,7 +171,7 @@ export default function MatkaGame(){
             {round?.state==='open' ? (
               <form className="mp-select-form" onSubmit={submit}>
                 <div className="mp-type-tabs">{simpleTypes.map(([k,label])=><button type="button" key={k} aria-pressed={type===k} onClick={()=>{setType(k);setFilter('');}}>{label}</button>)}</div>
-                <p className="mp-muted mp-inline-note">Saved {saved.length}/20 · You can keep adding more.</p>
+                <p className="mp-muted mp-inline-note">Choose up to 20 numbers per confirmation.</p>
 
                 <div className="mp-coins">
                   <strong>Choose amount (₹)</strong>
@@ -177,11 +183,11 @@ export default function MatkaGame(){
                 {length===3&&<label className="mp-search">Search<input value={filter} inputMode="numeric" maxLength={3} onChange={e=>setFilter(e.target.value.replace(/\D/g,''))} placeholder="103"/></label>}
 
                 <strong className="mp-step-title">Choose numbers</strong>
-                <div className={'mp-number-grid '+(length>1?'mp-jodi':'')} key={type}>{numbers.map(n=>{const k=type+':'+n,isSaved=savedKeys.has(k),on=draft.some(p=>key(p)===k),active=(draft.find(p=>key(p)===k)||saved.find(p=>key(p)===k));return <button type="button" key={n} aria-pressed={on||isSaved} disabled={busy||!validCoins||isSaved||(!on&&draft.length>=max)} onClick={()=>toggle(n)}>{n}{(on||isSaved)&&<small>₹{active?.selectionCoins||0}</small>}{length===3&&<small>Ank {ank(n)}</small>}</button>})}</div>
+                <div className={'mp-number-grid '+(length>1?'mp-jodi':'')} key={type}>{numbers.map(n=>{const k=type+':'+n,active=draft.find(p=>key(p)===k);return <button type="button" key={n} aria-pressed={!!active} disabled={busy||(!active&&(!validCoins||draft.length>=max))} onClick={()=>toggle(n)}>{n}{active&&<small>₹{active.selectionCoins}</small>}{length===3&&<small>Ank {ank(n)}</small>}</button>})}</div>
 
                 <div className="mp-picked">
                   <strong>{draft.length}</strong> selected · ₹{draft.reduce((sum,p)=>sum+p.selectionCoins,0).toLocaleString()}
-                  <div className="mp-draft">{draft.map(p=><button type="button" key={key(p)} onClick={()=>setSelected(old=>old.filter(x=>key(x)!==key(p)))}>{predictionNames[p.type]} {p.number} · ₹{p.selectionCoins} ×</button>)}</div>
+                  <div className="mp-draft">{draft.map(p=><button type="button" disabled={busy} key={key(p)} onClick={()=>setSelected(old=>old.filter(x=>key(x)!==key(p)))}>{predictionNames[p.type]} {p.number} · ₹{p.selectionCoins} ×</button>)}</div>
                 </div>
 
                 {sim&&total>data.coins&&<p role="alert">Insufficient playable balance.</p>}
