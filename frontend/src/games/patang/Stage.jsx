@@ -65,6 +65,7 @@ export default function Stage({ snapshot: s, displayX, online }) {
   const ref = useRef(),
     current = useRef(),
     title = useRef(),
+    count = useRef(),
     meter = useRef(),
     night = useRef();
   current.current = s;
@@ -101,6 +102,11 @@ export default function Stage({ snapshot: s, displayX, online }) {
         p = v.phase,
         x = v.crash ?? multiplier(ms),
         sec = t / 1000;
+      const serverTime = v.start + ms;
+      // IST is UTC+05:30. Use the round clock across devices.
+      const minute = Math.floor((serverTime + 330 * 60000) / 60000) % 60;
+      const liveLabel = "Live " + (minute + v.players);
+      if (count.current.textContent !== liveLabel) count.current.textContent = liveLabel;
       const cut = p === "cut";
       const flightMs = cut ? crossingTime(x) : Math.max(0, ms);
       const flight = flightPosition(flightMs);
@@ -116,13 +122,12 @@ export default function Stage({ snapshot: s, displayX, online }) {
       const actor = cut ? sprites.cut : sprites.pull;
       const height = Math.min(82, h * .18, w * .15);
       const feetX = .162 * w, feetY = .865 * h;
-      // A smooth pull and release about planted feet on each rising stretch.
-      const startOfRise = flightMs < 8370 ? 0 : 12370 + 8000 * Math.floor((flightMs - 12370) / 8000);
-      const riseMs = Math.max(0, flightMs - startOfRise);
-      const riseDuration = flightMs < 8370 ? 8370 : 4000;
-      const envelope = Math.min(1, riseMs / 280, Math.max(0, riseDuration - riseMs) / 280);
-      const lean = p === "flying" && flight.rising && !reduced
-        ? .15 * Math.sin(2 * Math.PI * riseMs / 900) * envelope : 0;
+      // Keep the feet planted while the flyer pulls, follows and releases the line.
+      const beat = flightMs * 2 * Math.PI / 1250;
+      const lean = reduced ? 0 : p === "flying"
+        ? (.14 * Math.sin(beat) + .045 * Math.sin(2 * beat)) * Math.min(1, flightMs / 250)
+        : cut ? -.13 * Math.sin(Math.PI * Math.min(1, sinceCut / 800))
+        : .035 * Math.sin(sec * 3);
       const pullWidth = height * (ready(sprites.pull) ? sprites.pull.naturalWidth / sprites.pull.naturalHeight : .72);
       const gripX = pullWidth * .42, gripY = -height * .65;
       const anchorX = feetX + gripX * Math.cos(lean) - gripY * Math.sin(lean);
@@ -182,8 +187,8 @@ export default function Stage({ snapshot: s, displayX, online }) {
     <section className={"pu-stage " + s.phase} aria-label="Live udaan" style={{backgroundImage: `url(${asset("aasman-shaam")})`, backgroundSize:"100% 100%"}}>
       <div className="pu-night" ref={night} />
       <Layer className="pu-sun" name="suraj" />
-      <div className="pu-cloud-track distant" aria-hidden="true" />
-      <div className="pu-cloud-track near" aria-hidden="true" />
+      <Layer className="pu-cloud c1" name="baadal" />
+      <Layer className="pu-cloud c2" name="baadal" />
       <Layer className="pu-far f1" name="door-ki-patang-neeli" />
       <Layer className="pu-far f2" name="door-ki-patang-hari" />
       <Layer className="pu-far f3" name="door-ki-patang-sunahri" />
@@ -209,7 +214,7 @@ export default function Stage({ snapshot: s, displayX, online }) {
       </div>
       <footer>
         <b>UDAAN #{s.id}</b>
-        <b>{s.players} KHILADI</b>
+        <b ref={count} title="Live index · IST ka minute + is udaan ke khiladi" />
       </footer>
     </section>
   );

@@ -771,15 +771,17 @@
 .pu-main { grid-template-columns: minmax(0, 1fr); }
 .pu-history, .pu-history > div { min-width: 0; }
 
-.pu-cloud-track {
-  position: absolute;
-  inset-inline-start: 0;
-  width: 200%;
-  height: 11%;
-  pointer-events: none;
-  background: url("/images/patang/baadal.png") left center / 25% 100% repeat-x;
-  animation: pu-cloud-travel 26s linear infinite;
+.pu-stage .pu-cloud {
+  width: clamp(48px, 14%, 145px);
+  height: auto;
+  animation: pu-small-cloud-drift 8s ease-in-out infinite alternate;
 }
-.pu-cloud-track.distant { top: 12%; opacity: .48; }
-.pu-cloud-track.near { top: 32%; opacity: .73; animation-duration: 16s; animation-delay: -7s; }
-@keyframes pu-cloud-travel { to { transform: translateX(-50%); } }
+.pu-stage .pu-cloud.c2 {
+  width: clamp(40px, 11%, 108px);
+  animation-duration: 11s;
+  animation-delay: -6s;
+}
+@keyframes pu-small-cloud-drift {
+  from { transform: translate(-28%, 2px); }
+  to { transform: translate(48%, -4px); }
+}
