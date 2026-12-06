@@ -327,12 +327,10 @@ button { font: inherit; }
 }
 
 @keyframes ludo-dice-flight {
-  0%   { transform: translateY(0) rotate(0deg) scale(1); }
-  20%  { transform: translateY(-42%) rotate(65deg) scale(1.08); }
-  48%  { transform: translateY(-76%) rotate(170deg) scale(1.16); }
-  72%  { transform: translateY(-36%) rotate(285deg) scale(1.08); }
-  88%  { transform: translateY(0) rotate(360deg) scale(1.08,.92); }
-  100% { transform: translateY(0) rotate(360deg) scale(1); }
+  0%   { transform: translateY(0) scale(1); animation-timing-function: cubic-bezier(.18,.65,.35,1); }
+  48%  { transform: translateY(-76%) scale(1.08); animation-timing-function: cubic-bezier(.6,0,.85,.55); }
+  88%  { transform: translateY(0) scale(1); }
+  100% { transform: translateY(0) scale(1); }
 }
 
 /* Selection / lobby */
@@ -590,3 +588,23 @@ button { font: inherit; }
 
 .ludo-player-panel:has(.dice-rolling), .ludo-panel-holder:has(.dice-rolling) { z-index: 30; }
 .ludo-dice-button:has(.dice-rolling) { overflow: visible; }
+
+/* V12 lobby only: game screen and dice/pawn keyframes unchanged. */
+.ludo-compact-lobby .ludo-invite-hint{display:block;font-size:10px;font-weight:500;line-height:1.3;color:#c4d2e6;margin-top:4px}
+@media (max-width:700px) and (orientation:portrait){
+ .ludo-lobby:has(.ludo-compact-lobby){min-height:100svh;padding:10px 14px max(10px,env(safe-area-inset-bottom));}
+ .ludo-compact-lobby{width:min(100%,355px);padding:13px 13px 11px;border-width:1.5px;border-radius:16px;}
+ .ludo-compact-lobby .ludo-lobby-title{font-size:24px;margin:0 0 9px;line-height:1.2;}
+ .ludo-compact-lobby .ludo-group-label{font-size:12px;margin:8px 0 5px;line-height:1.2;}
+ .ludo-compact-lobby .ludo-segmented,.ludo-compact-lobby .ludo-mode-options,.ludo-compact-lobby .ludo-fees{gap:5px;}
+ .ludo-compact-lobby .ludo-option{min-height:38px;padding:4px 3px;font-size:13px;line-height:1.15;border-radius:8px;}
+ .ludo-compact-lobby .ludo-mode-options .ludo-option{min-height:44px;}
+ .ludo-compact-lobby .ludo-option small{font-size:9px;line-height:1.1;margin-top:2px;}
+ .ludo-compact-lobby .ludo-group-label input{padding:6px 8px!important;margin-top:4px!important;height:34px;font-size:16px;border-radius:7px!important;}
+ .ludo-compact-lobby .ludo-fees{grid-template-columns:repeat(4,minmax(0,1fr));}
+ .ludo-compact-lobby .ludo-payout{margin:8px 0;padding:7px 8px;font-size:11px;line-height:1.35;display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;}
+ .ludo-compact-lobby .ludo-payout>p,.ludo-compact-lobby .ludo-payout>strong{grid-column:1/-1;}
+ .ludo-compact-lobby .ludo-play-button{padding:10px;font-size:14px;min-height:40px;border-radius:9px;}
+ .ludo-compact-lobby .ludo-back-button{margin-top:5px;padding:7px;font-size:12px;min-height:34px;}
+ .ludo-compact-lobby .ludo-lobby-error{font-size:11px;margin:5px 0;}
+}

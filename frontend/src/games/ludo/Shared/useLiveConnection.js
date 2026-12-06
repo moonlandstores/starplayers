@@ -1,16 +1,18 @@
 import {useEffect} from 'react';
 import {io} from 'socket.io-client';
 import {lobbyStatus} from '../../shared/playOnline.js';
-export default function useLiveConnection({mode, applyServerRoom, cleanupSocket, socketRef, gameRef, setLiveLobby, setResumeRoom, setError, setSocketConnected, getSocketUrl}){
-  // Connect Socket.IO once for live online & friends modes
+export default function useLiveConnection({mode, enabled = true, applyServerRoom, cleanupSocket, socketRef, gameRef, setLiveLobby, setResumeRoom, setError, setSocketConnected, getSocketUrl}){
+  const live = enabled && (mode === 'online' || mode === 'friends');
+  // Reuse the connection when switching between the two live modes.
   useEffect(() => {
-    if (mode !== 'online' && mode !== 'friends') {
+    if (!live) {
       cleanupSocket();
       return;
     }
 
     let stopped = false;
     let pollTimer;
+    let polling = false;
 
     const socket = io(getSocketUrl(), {
       path: window.LUDO_SOCKET_PATH || '/socket.io',
@@ -23,6 +25,9 @@ export default function useLiveConnection({mode, applyServerRoom, cleanupSocket,
     socketRef.current = socket;
 
     const refreshLobby = async () => {
+      if (stopped || polling) return;
+      clearTimeout(pollTimer);
+      polling = true;
       try {
         const status = await lobbyStatus('ludo');
         if (stopped) return;
@@ -32,11 +37,12 @@ export default function useLiveConnection({mode, applyServerRoom, cleanupSocket,
           invites: Array.isArray(status?.invites) ? status.invites : [],
         });
         if (status?.room) {
-          if(gameRef.current.stage==='lobby')setResumeRoom(status.room);else applyServerRoom(status.room, mode);
+          if(gameRef.current.stage==='lobby')setResumeRoom(status.room);else applyServerRoom(status.room, status.room.mode);
         } else setResumeRoom(null);
       } catch {
         /* Ignore transient lobby poll error while socket is active */
       } finally {
+        polling = false;
         if (!stopped) {
           pollTimer = setTimeout(refreshLobby, socket.connected ? 12000 : 3500);
         }
@@ -54,7 +60,7 @@ export default function useLiveConnection({mode, applyServerRoom, cleanupSocket,
         } else {
           setSocketConnected(true);
           setError('');
-          if (res.room) {if(gameRef.current.stage==='lobby')setResumeRoom(res.room);else applyServerRoom(res.room, mode);}
+          if (res.room) {if(gameRef.current.stage==='lobby')setResumeRoom(res.room);else applyServerRoom(res.room, res.room.mode);}
         }
       });
       refreshLobby();
@@ -84,7 +90,7 @@ export default function useLiveConnection({mode, applyServerRoom, cleanupSocket,
         invites: Array.isArray(payload.invites) ? payload.invites : old.invites,
       }));
       if (payload.room) {
-        if(gameRef.current.stage==='lobby')setResumeRoom(payload.room);else applyServerRoom(payload.room, mode);
+        if(gameRef.current.stage==='lobby')setResumeRoom(payload.room);else applyServerRoom(payload.room, payload.room.mode);
       } else setResumeRoom(null);
     });
 
@@ -98,6 +104,6 @@ export default function useLiveConnection({mode, applyServerRoom, cleanupSocket,
       if (socketRef.current === socket) socketRef.current = null;
       setSocketConnected(false);
     };
-  }, [mode, applyServerRoom, cleanupSocket]);
+  }, [live, applyServerRoom, cleanupSocket]);
 
 }

@@ -23,7 +23,7 @@ module.exports={makeService};
 
 // Cash rooms live in Firestore. Buffer writes until all wallet and room reads
 // finish so every seat and receipt can commit in one Firestore transaction.
-async function makeCashService(store, {playOnly=false, local=false}={}) {
+async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=>{}}={}) {
   const {cashWalletPath,debitGameEntry,settleGameEntry}=require('../game-wallet');
   const {fill}=require('./bots');
   const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};
@@ -44,6 +44,28 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
   const pool=r=>prefix+'Queues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
   const terminal=r=>['finished','cancelled'].includes(r.stage);
   const codeOK=c=>typeof c==='string' && /^[A-F0-9]{24}$/.test(c);
+  const shortCode=c=>typeof c==='string' && /^\d{5}$/.test(c);
+  const invitePath=c=>prefix+'Invites/'+c;
+  const inviteAttempts=new Map();
+  function limitInvite(id){
+    const now=Date.now();
+    if(inviteAttempts.size>5000)for(const [key,v] of inviteAttempts)if(v.until<=now)inviteAttempts.delete(key);
+    const old=inviteAttempts.get(id), v=old?.until>now?old:{count:0,until:now+60000};
+    if(++v.count>12)throw fail(429,'Too many invite attempts. Try again in a minute.');
+    inviteAttempts.set(id,v);
+  }
+  async function assignInvite(t,r){
+    for(let i=0;i<50;i++){
+      const code=String(crypto.randomInt(10000,100000)), key=invitePath(code);
+      const old=await t.get(key);
+      if(!old||old.expiresAt<=Date.now()){
+        t.set(key,{code:r.code,expiresAt:r.dueAt});r.inviteCode=code;return;
+      }
+    }
+    throw fail(503,'No invite code available. Try again.');
+  }
+  async function publish(r){if(r)try{await onUpdate(r);}catch(err){console.error('Play board update:',err.message);}return r;}
+
   function transaction(fn) {
     return store.tx(async raw=>{
       const writes=new Map();
@@ -126,11 +148,11 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
     return scheduled;
   }
   async function advance(code) {
-    return transaction(async t=>{
+    return publish(await transaction(async t=>{
       const r=await t.get(roomPath(code));
       if(!r||terminal(r)||Date.now()<r.dueAt)return r;
       return save(t,await next(t,r));
-    });
+    }));
   }
   async function state(uid) {
     const m=await store.get(member(uid));
@@ -144,10 +166,11 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
        !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(b.requestId))throw fail(400,'Invalid command ID or game');
     if(playOnly&&b.game!=='ludo')throw fail(400,'Choose Ludo');
     const isEntry=['create','join'].includes(b.action);
-    if(b.action!=='create'&&!codeOK(b.code))throw fail(400,'Invalid room code');
+    if(playOnly&&b.action==='join'&&shortCode(b.code))limitInvite(u.id);
+    if(b.action!=='create'&&!codeOK(b.code)&&!(playOnly&&b.game==='ludo'&&b.action==='join'&&shortCode(b.code)))throw fail(400,'Invalid room code');
     const id=crypto.randomBytes(12).toString('hex').toUpperCase();
     const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
-    return transaction(async t=>{
+    return publish(await transaction(async t=>{
       const receipt=prefix+'Ops/'+u.id+'-'+b.requestId;
       const old=await t.get(receipt);
       if(old) {
@@ -162,7 +185,15 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
           throw fail(403,'Cash game unavailable');
         if(active&&!terminal(active))throw fail(409,'Resume your current paid room');
         if(!Number.isSafeInteger(b.stakePaise)||b.stakePaise<1||b.stakePaise>10000000)throw fail(400,'Invalid entry in paise');
-        if(b.action==='join') r=await t.get(roomPath(b.code));
+        if(b.action==='join') {
+          let code=b.code;
+          if(playOnly&&shortCode(code)){
+            const invite=await t.get(invitePath(code));
+            if(!invite||invite.expiresAt<=Date.now())throw fail(409,'Invite expired or invalid');
+            code=invite.code;
+          }
+          r=await t.get(roomPath(code));
+        }
         else {
           if(![2,3,4].includes(b.count)||!(['friends','online','bots'].includes(b.mode)||(b.game==='ludo'&&b.mode==='pass'))||
              (b.game==='snake'&&![60,100].includes(b.size)))throw fail(400,'Invalid table');
@@ -170,7 +201,8 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
           if(!Number.isInteger(feePercent)||feePercent<0||feePercent>30)throw fail(409,'Invalid server fee');
           r={code:id,gameType:b.game,count:b.count,size:b.game==='snake'?b.size:0,mode:b.mode,stakePaise:b.stakePaise,
             feePercent,host:u.id,stage:'waiting',players:[],revision:0,createdAt:Date.now(),status:'Waiting for players'};
-          r.dueAt=r.createdAt+(r.mode==='friends'?60000:WAIT);
+          r.dueAt=r.createdAt+(r.mode==='friends'?(playOnly&&b.game==='ludo'?300000:60000):WAIT);
+          if(playOnly&&b.game==='ludo'&&r.mode==='friends')await assignInvite(t,r);
           if(r.mode==='online') {
             const q=await t.get(pool(r)),other=q&&await t.get(roomPath(q.code));
             if(other?.stage==='waiting'&&other.dueAt>Date.now()&&other.players.length<other.count)r=other;
@@ -178,7 +210,7 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
           }
         }
         if(!r||r.stage!=='waiting'||r.dueAt<=Date.now()||r.gameType!==b.game||r.stakePaise!==b.stakePaise||
-           (b.action==='join'&&b.count!=null&&b.count!==r.count)||r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Table or fee changed');
+           (b.action==='join'&&b.count!=null&&b.count!==r.count)||r.feePercent!==b.feePercent||(b.action==='join'&&r.mode!=='friends'))throw fail(409,'Room unavailable, or player count / entry fee does not match the host.');
         const color=engines[b.game].colors(r.count).find(c=>!r.players.some(p=>p.color===c));
         if(!color)throw fail(409,'Table full');
         const p={id:u.id,name:String(u.name||'Player').trim().split(b.game==='ludo'?/\s+/:/\0/)[0].slice(0,20)||'Player',computer:false,color,diceValue:1};
@@ -208,7 +240,7 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
       }
       t.set(receipt,{signature,code:r.code});
       return save(t,r);
-    });
+    }));
   }
   async function tick() {
     const timers=await store.list(prefix+'Timers',{limit:100,sort:'priority'});

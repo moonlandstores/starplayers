@@ -77,7 +77,15 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
    }));
  }
  let playTables;
- const playService=()=>playTables??=makeCashService(store,{playOnly:true,local});
+ const playService=()=>playTables??=makeCashService(store,{playOnly:true,local,onUpdate:async room=>{
+   const s=await getService();
+   const members=new Set(room.players.filter(p=>!p.computer).map(p=>p.id));
+   for(const socket of connectedSockets){
+     if(socket.connected&&socket.data.playBoard&&members.has(socket.data.player?.id)){
+       socket.emit('play-board:state',{room:s.snapshot(room,socket.data.player.id)});
+     }
+   }
+ }});
  app.get('/api/play/board/state',aut,rate(120,60000),wrap(async(req,res)=>{
    res.json({room:await paidState(await (await playService()).state(req.player.id),req.player.id)});
  }));
@@ -91,7 +99,7 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
     if(!playTables||advancing)return;
     advancing=true;
     try{await (await playTables).tick();}catch(e){console.error('Ludo play table',e.message);}finally{advancing=false;}
-  },3000);
+  },local?500:750);
   playTimer.unref?.();
   io.httpServer?.once('close',()=>clearInterval(playTimer));
   const aviator=cashEnabled?null:startAviatorRounds(io);
@@ -124,6 +132,27 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
    connectedSockets.add(socket);
    if(aviator) socket.on('aviator:watch',async ack=>{try{const player=await access({player:socket.data.player},'aviator');socket.data.player=player;socket.join('game:aviator');socket.emit('aviator:state',{...aviator.snapshot(),serverTime:Date.now()});if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
    socket.on('matka:watch',async ack=>{try{const player=await access({player:socket.data.player},'matka');socket.data.player=player;socket.join('game:matka');if(typeof ack==='function')ack({ok:true});}catch(error){if(typeof ack==='function')ack({ok:false,message:error.message});}});
+   socket.on('play-board:watch',async(ack)=>{
+    if(typeof ack!=='function')return;
+    try{
+     const player=await access({player:socket.data.player},'ludo');
+     socket.data.player=player;
+     socket.data.playBoard=true;
+     ack({ok:true,room:await paidState(await (await playService()).state(player.id),player.id)});
+    }catch(error){socket.data.playBoard=false;ack({ok:false,message:error.message,status:error.status||403});}
+   });
+   socket.on('play-board:command',async(payload,ack)=>{
+    if(typeof ack!=='function')return;
+    if(!socket.data.playBoard||payload?.game!=='ludo')return ack({ok:false,status:403,message:'Connect to Ludo first.'});
+    const now=Date.now();
+    if(now-(socket.data.lastPlayCommandAt||0)<100)return ack({ok:false,status:429,message:'Please wait before sending another action.'});
+    socket.data.lastPlayCommandAt=now;
+    try{
+      const player=await access({player:socket.data.player},'ludo');
+      const room=await (await playService()).command(player,payload);
+      ack({ok:true,room:await paidState(room,player.id)});
+    }catch(error){ack({ok:false,status:error.status||400,message:error.message||'Action failed.'});}
+   });
    socket.on('board:command',async(payload,ack)=>{
     if(!socket.data.game||payload?.game!==socket.data.game){if(typeof ack==='function')ack({ok:false,message:'Join this game before sending commands.'});return;}
     const now=Date.now();if(socket.data.lastCommandAt&&now-socket.data.lastCommandAt<100){if(typeof ack==='function')ack({ok:false,message:'You are sending actions too quickly.'});return;}

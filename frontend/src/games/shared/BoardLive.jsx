@@ -540,6 +540,13 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[card,setCard]=useState('');
   const base=setup?'/play/board':'/cash/board';
   const firstRead=useRef(true);
+  const playSocket=useRef(null), socketReady=useRef(false), latestRoom=useRef(null);
+  const acceptRoom=useCallback((next,initial=false)=>{
+    const prev=latestRoom.current;
+    if(next&&prev?.code===next.code&&prev.revision>next.revision)return;
+    if(initial&&setup&&firstRead.current&&closed(next))setDismissed(next.code);
+    firstRead.current=false;latestRoom.current=next;setRoom(next);setReady(true);
+  },[setup]);
   const lock=useRef(false),version=useRef(0),alive=useRef(false),retry=useRef(null);
   const cashVersion=useRef(0);
   const refreshWallet=useCallback(async()=>{
@@ -549,17 +556,32 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   },[setup]);
   useEffect(()=>{
     alive.current=true;
-    let active=true,timer;
+    let active=true,timer,polling=false;
+    const socket=setup&&game==='ludo'?io({withCredentials:true,transports:['websocket','polling'],reconnectionDelay:500,reconnectionDelayMax:4000}):null;
+    playSocket.current=socket;
+    if(socket){
+      socket.on('connect',()=>socket.timeout(5000).emit('play-board:watch',(err,result)=>{
+        if(!active)return;
+        socketReady.current=!err&&Boolean(result?.ok);
+        if(socketReady.current&&!lock.current)acceptRoom(result.room,true);
+      }));
+      socket.on('disconnect',()=>{socketReady.current=false;clearTimeout(timer);poll();});
+      socket.on('play-board:state',result=>{
+        if(active&&result?.room)acceptRoom(result.room);
+      });
+    }
     async function poll(){
+      if(!active||polling)return;
+      clearTimeout(timer);polling=true;
       const n=version.current;
       try{
         const result=await api(base+'/state');
         if(active&&!lock.current&&n===version.current){
-          if(setup&&firstRead.current&&closed(result.room))setDismissed(result.room.code);
-          firstRead.current=false;setRoom(result.room);setReady(true);
+          acceptRoom(result.room,true);
         }
-      }catch(e){if(active&&n===version.current)setReady(false);}
-      if(active)timer=setTimeout(poll,document.hidden?5000:game==='ludo'?800:1200);
+      }catch(e){if(active&&n===version.current&&!socketReady.current)setReady(false);}
+      polling=false;
+      if(active)timer=setTimeout(poll,socketReady.current?12000:document.hidden?5000:game==='ludo'?800:1200);
     }
     async function config(){
       try{const data=await api('/game-fees');if(active)setRates(data.rates);}
@@ -568,8 +590,8 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     poll();config();
     const feeTimer=setInterval(()=>{if(!document.hidden){config();refreshWallet();}},15000);
     window.addEventListener('focus',refreshWallet);
-    return ()=>{active=false;alive.current=false;version.current++;clearTimeout(timer);clearInterval(feeTimer);window.removeEventListener('focus',refreshWallet);};
-  },[game,refreshWallet]);
+    return ()=>{active=false;alive.current=false;version.current++;clearTimeout(timer);clearInterval(feeTimer);window.removeEventListener('focus',refreshWallet);socketReady.current=false;socket?.removeAllListeners();socket?.disconnect();if(playSocket.current===socket)playSocket.current=null;};
+  },[game,refreshWallet,base,acceptRoom,setup]);
   useEffect(()=>{refreshWallet();},[room?.code,room?.stage,refreshWallet]);
   const r=closed(room)&&(room.code===dismissed||room.gameType!==game)?null:room;
   const feePercent=r?.feePercent??rates?.[game]?.[count];
@@ -582,15 +604,28 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     const signature=JSON.stringify(payload);
     if(retry.current?.signature!==signature)retry.current={signature,requestId:crypto.randomUUID()};
     try{
-      const result=await api(base+'/command',{...payload,requestId:retry.current.requestId});
+      const request={...payload,requestId:retry.current.requestId};
+      // Retry uncertain socket delivery using the same idempotency key over HTTP.
+      const socket=playSocket.current;
+      let result;
+      if(socketReady.current&&socket?.connected){
+        result=await new Promise((resolve,reject)=>{
+          socket.timeout(5000).emit('play-board:command',request,(err,response)=>{
+            if(err){resolve(null);return;}
+            if(!response?.ok){reject(Object.assign(Error(response?.message||'Action failed'),{status:response?.status||400}));return;}
+            resolve(response);
+          });
+        });
+      }
+      if(!result)result=await api(base+'/command',request);
       retry.current=null;
-      if(alive.current){setRoom(result.room);setCard('');setDismissed(null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
+      if(alive.current){acceptRoom(result.room);setCard('');setDismissed(null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
     }catch(e){
       if(e.status>=400 && e.status<500)retry.current=null;
       if(alive.current)setError(e.message);
       try{
         const latest=await api(base+'/state');
-        if(alive.current){setRoom(latest.room);refreshWallet();}
+        if(alive.current){acceptRoom(latest.room);refreshWallet();}
       }catch{if(alive.current)setReady(false);}
     }finally{version.current++;lock.current=false;if(alive.current)setBusy(false);}
   }
@@ -603,15 +638,15 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     <p>Available balance · {balance===null?'Syncing…':rupees(balance)}</p></>;
   if(!r&&setup){
     const joining=mode==='friends'&&Boolean(code);
-    const validCode=!joining||/^[A-F0-9]{24}$/.test(code);
+    const validCode=!joining||/^\d{5}$/.test(code)||/^[A-F0-9]{24}$/.test(code);
     const debit=stake*(mode==='pass'?count:1);
-    return <div className="ludo-lobby"><section className="ludo-lobby-card">
+    return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
       <h2>{({pass:'Local Friends',friends:'Online Friends',online:'Play Online'})[mode]}</h2>{info}
       <p>{count} players · {rupees(stake)} per seat</p>
       {mode==='online'&&<p>Computer players may fill empty seats after 15 seconds.</p>}
       {mode==='pass'&&<p>All seats use this wallet. Winner payout returns here.</p>}
       {Number.isInteger(feePercent)&&<p>Winner gets {rupees(stake*count-Math.floor(stake*count*feePercent/100))} after {feePercent}% fee.</p>}
-      {!validCode&&<p>Enter the 24-character room code.</p>}
+      {!validCode&&<p>Enter the 5-digit invite code.</p>}
       {balance!==null&&balance<debit&&<p>Insufficient balance for {rupees(debit)}.</p>}
       <button className="ludo-play-button" disabled={!canEnter||!validCode} onClick={()=>send(joining?'join':'create',{mode,count,size,code:joining?code:undefined,stakePaise:stake,feePercent})}>{busy?'Joining…':'Confirm entry · '+rupees(debit)}</button>
       <button className="ludo-back-button" disabled={busy} onClick={onBack}>Back</button>
@@ -632,6 +667,15 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       <button disabled={!canEnter||!/^[A-F0-9]{24}$/.test(code)} onClick={()=>send('join',{code,stakePaise:stake,feePercent})}>Join for {rupees(stake)}</button></p>}
     {onPractice&&<button onClick={onPractice}>Play practice</button>} <button onClick={onBack}>Back</button></section>;
   if(r.gameType!==game)return <section className="bl-card"><p>Resume your active {r.gameType==='snake'?'Saanp-Sidhi':'Ludo'} match from the lobby.</p><button onClick={onBack}>Lobby</button></section>;
+  if(setup&&game==='ludo'&&r.stage==='waiting')return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
+    <h2 className="ludo-lobby-title">{r.mode==='friends'?'Invite Friends':'Finding Players'}</h2>
+    <p className="ludo-small">{r.players.length}/{r.count} players joined · {rupees(r.stakePaise)} entry each</p>
+    {r.mode==='friends'&&<><div className="ludo-group-label">Invite Code</div><div className="bl-code">{r.inviteCode||r.code}</div><button className="ludo-option" onClick={()=>navigator.clipboard?.writeText(r.inviteCode||r.code).catch(()=>{})}>Copy Code</button><p className="ludo-small">Share the code, player count and entry fee. Unfilled rooms expire after 5 minutes and entries are refunded.</p></>}
+    {r.mode==='online'&&<p className="ludo-small">Searching for players. Computer opponents may fill empty seats after 15 seconds.</p>}
+    <div className="ludo-payout">{r.players.map(p=><div key={p.color}>{p.name} · Joined</div>)}{Array.from({length:r.count-r.players.length},(_,i)=><div key={'empty'+i}>Waiting…</div>)}</div>
+    {error&&<p className="ludo-lobby-error">{error}</p>}
+    <button className="ludo-back-button" disabled={busy||!ready} onClick={()=>act('leave')}>Cancel &amp; Refund</button>
+  </section></div>;
   const winner=r.players.find(p=>p.color===r.settlement?.winnerColor);
   if(game==='ludo'&&r.stage==='playing') return <LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
       canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
@@ -645,7 +689,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     <p>Entry {rupees(r.stakePaise)} · Fee {r.feePercent}%</p>
     <p>{r.players.map(p=>p.name+(p.computer?' (computer)':p.color===me?' (you)':'')).join(' · ')}</p>
     {r.stage==='waiting'&&<><h2>Waiting for players · {r.players.length}/{r.count}</h2>
-      {r.mode==='friends'&&<p>Room code <strong>{r.code}</strong></p>}
+      {r.mode==='friends'&&<div className="bl-invite-code"><p>Invite Code</p><div className="bl-code">{r.inviteCode||r.code}</div><button type="button" onClick={()=>navigator.clipboard?.writeText(r.inviteCode||r.code).catch(()=>{})}>Copy Code</button><p>Share the code, {r.count} players and {rupees(r.stakePaise)} entry fee with your friend.</p><p>Room expires after 5 minutes. Unfilled rooms are refunded.</p></div>}
       <button disabled={busy||!ready} onClick={()=>act('leave')}>Cancel table and refund entries</button></>}
     {closed(r)&&<><h2>{r.settlement?.refunded?'Entry refunded':winner?.name+' wins'}</h2>
       <p>{r.settlement?.refunded?rupees(r.stakePaise)+' returned to each funded seat.':

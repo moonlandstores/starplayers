@@ -4,13 +4,13 @@ function safeSound(key){try{ludoSound[key]?.();}catch{}}
 export default function LudoLobby({feeConfig, notice, count, setCount, mode, setMode, setRoomCode, setEntryFee, setError, setNotice, entryFee, name, roomCode, game, payout, resumeRoom, applyServerRoom, liveBusy, runBoardCmd, error, starting, socketConnected, onExit, exitGame, setResumeRoom, setTable, startLiveMode, startLocal}) {
     return (
       <div className="ludo-lobby">
-        <section className="ludo-lobby-card">
+        <section className="ludo-lobby-card ludo-compact-lobby">
           <h1 className="ludo-lobby-title">🎲 LUDO</h1>
 
           {feeConfig.error && <p role="status">{feeConfig.error}</p>}
           {notice && <p role="status">{notice}</p>}
 
-          <div className="ludo-group-label">Kitne players?</div>
+          <div className="ludo-group-label">Number of Players</div>
           <div className="ludo-segmented">
             {[2, 3, 4].map((n) => (
               <button
@@ -24,13 +24,13 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
             ))}
           </div>
 
-          <div className="ludo-group-label">Choose how to play</div>
+          <div className="ludo-group-label">Game Mode</div>
           <div className="ludo-mode-options">
             {[
-              ['online', 'Play Online', 'Players or computers'],
-              ['bots', 'Bots', entryFee === 0 ? 'Normal → Hard (free)' : 'Computer rivals'],
-              ['pass', 'Local Friends', 'Share one device'],
-              ['friends', 'Online Friends', 'Create or join with a code'],
+              ['online', 'Play Online', 'Find opponents'],
+              ['bots', 'Bots', 'Computer rivals'],
+              ['pass', 'Local Friends', 'Same device'],
+              ['friends', 'Online Friends', 'Play with a code'],
             ].map(([value, label, subtitle]) => (
               <button
                 className="ludo-option"
@@ -39,7 +39,6 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
                 onClick={() => {
                   setMode(value);
                   setRoomCode('');
-                  if(value==='friends')setEntryFee(0);
                   setError('');
                   setNotice('');
                 }}
@@ -52,7 +51,7 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
 
           {(
             <label className="ludo-group-label" style={{ display: 'block' }}>
-              Your display name
+              Display Name
               <input
                 value={name}
                 readOnly
@@ -73,12 +72,12 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
 
           {mode === 'friends' && (
             <label className="ludo-group-label" style={{ display: 'block' }}>
-              Invite code (leave empty to create a room)
+              Invite Code
               <input
                 value={roomCode}
                 maxLength={5}
                 inputMode="numeric"
-                placeholder="Enter 5-digit invite code"
+                placeholder="5-digit code (optional)"
                 onChange={(e) => setRoomCode(e.target.value.replace(/\D/g,'').slice(0,5))}
                 style={{
                   display: 'block',
@@ -92,19 +91,19 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
                   textTransform: 'uppercase',
                 }}
               />
+              <small className="ludo-invite-hint">Leave blank to create. To join, select the host’s player count and entry fee.</small>
             </label>
           )}
 
           {(
             <>
-              <div className="ludo-group-label">Entry amount (₹)</div>
+              <div className="ludo-group-label">Entry Fee (₹)</div>
               <div className="ludo-fees">
                 {[0, 10, 50, 100, 200, 500, 1000].map((n) => (
                   <button
                     key={n}
                     className="ludo-option"
                     aria-pressed={entryFee === n}
-                    disabled={mode==='friends' && n!==0}
                     onClick={() => setEntryFee(n)}
                   >
                     {n === 0 ? 'FREE' : `₹${n}`}
@@ -113,16 +112,16 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
               </div>
               <div className="ludo-payout">
                 <div>
-                  💰 Play balance: <strong>₹{game.wallet}</strong>
+                  Balance: <strong>₹{game.wallet}</strong>
                 </div>
                 <div>Total pot: ₹{payout.pot}</div>
                 {mode==='pass'&&<div>One device · ₹{entryFee*count} total from this wallet. Winner payout returns to this wallet.</div>}
                 <div>
-                  Practice fee ({entryFee === 0 ? 0 : (feeConfig.rate ?? '…')}%): ₹
+                  Fee ({entryFee === 0 ? 0 : (feeConfig.rate ?? '…')}%): ₹
                   {entryFee === 0 || feeConfig.rate != null ? payout.fee : '…'}
                 </div>
                 <div>
-                  Winner gets: <strong>₹{entryFee === 0 || feeConfig.rate != null ? payout.prize : '…'}</strong>
+                  Winner: <strong>₹{entryFee === 0 || feeConfig.rate != null ? payout.prize : '…'}</strong>
                 </div>
               </div>
             </>
@@ -152,10 +151,10 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
           >
             {mode === 'friends'
               ? roomCode.trim()
-                ? `Join Friend Room (${roomCode.trim()})`
-                : 'Create Friend Room'
+                ? `Join Room (${roomCode.trim()})`
+                : 'Create Room'
               : mode === 'online'
-                ? 'Find Players'
+                ? 'Find Match'
                 : `Play ${count}-Player Ludo`}
           </button>
 
@@ -166,7 +165,7 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
               onClick={exitGame}
               style={{ width: '100%' }}
             >
-              ← Back to Lobby
+              ← Back
             </button>
           )}
         </section>

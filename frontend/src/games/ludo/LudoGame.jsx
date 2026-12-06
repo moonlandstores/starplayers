@@ -309,7 +309,7 @@ function PracticeLudoGame({ onExit }) {
     [name, updateGame]
   );
 
-  useLiveConnection({mode, applyServerRoom, cleanupSocket, socketRef, gameRef, setLiveLobby, setResumeRoom, setError, setSocketConnected, getSocketUrl});
+  useLiveConnection({mode, enabled: !table, applyServerRoom, cleanupSocket, socketRef, gameRef, setLiveLobby, setResumeRoom, setError, setSocketConnected, getSocketUrl});
 
   // Wallet balance sync
   useEffect(() => {
