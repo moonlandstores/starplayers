@@ -4,7 +4,7 @@ const {WAIT,findWaiting,ready}=require('./matchmaking');
 const fail=(status,message)=>Object.assign(Error(message),{status});
 async function makeService(){const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};const rooms=new Map(),members=new Map(),presence=new Map(),invites=new Map();
  const active=id=>{const r=rooms.get(members.get(id));return r&&r.stage!=='cancelled'?r:null;};
- const touch=(r,patch)=>{const now=Date.now(),merged={...r,...patch};const animationPending=merged.gameType==='snake'&&(merged.pendingSnakeSteps?.length||merged.landingPending);const settleDelay=merged.game?.moveEffect?700:100;const moveSteps=merged.gameType==='ludo'&&r.pawns&&merged.pawns!==r.pawns?Math.max(0,...merged.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos)))):0;const moveDelay=moveSteps?Math.max(800,moveSteps*245+300):800;const n={...merged,revision:r.revision+1,updatedAt:now,nextAt:now+(animationPending?(merged.landingPending?settleDelay:120):moveDelay),turnDeadline:now+(merged.gameType==='ludo'?15000:30000)};rooms.set(r.code,n);return n;};
+ const touch=(r,patch)=>{const now=Date.now(),merged={...r,...patch};const animationPending=merged.gameType==='snake'&&(merged.pendingSnakeSteps?.length||merged.landingPending);const settleDelay=merged.game?.moveEffect?700:100;const moveSteps=merged.gameType==='ludo'&&r.pawns&&merged.pawns!==r.pawns?Math.max(0,...merged.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos)))):0;const moveDelay=moveSteps?Math.max(800,moveSteps*245+300):800;const ludoWait=merged.gameType==='ludo'&&merged.stage==='playing'?(moveSteps?moveDelay:0)+engines.ludo.delay(merged):null;const n={...merged,revision:r.revision+1,updatedAt:now,nextAt:now+(ludoWait??(animationPending?(merged.landingPending?settleDelay:120):moveDelay)),turnDeadline:now+(ludoWait??(merged.gameType==='ludo'?15000:30000))};rooms.set(r.code,n);return n;};
  const join=(r,u)=>{const p={id:u.id,name:String(u.name||'Player').trim().split(r.gameType==='ludo'?/\s+/:/\0/)[0].slice(0,20)||'Player',computer:false,color:engines[r.gameType].colors(r.count).find(c=>!r.players.some(x=>x.color===c)),diceValue:1};members.set(u.id,r.code);return touch(r,ready({...r,players:[...r.players,p]},engines[r.gameType]));};
  function tick(now=Date.now()){for(const [code,r] of rooms){if(now-r.createdAt>3600000||now-r.updatedAt>900000){rooms.delete(code);for(const p of r.players)if(members.get(p.id)===code)members.delete(p.id);continue;}const e=engines[r.gameType];if(r.stage==='waiting'){const n=ready(r,e,now);if(n!==r)touch(r,n);continue;}if(r.stage!=='playing')continue;try{const expired=e.expire?.(r)||r;if(expired!==r){touch(r,expired);continue;}if(r.gameType==='snake'&&e.animate&&(r.pendingSnakeSteps?.length||r.landingPending)&&now>=r.nextAt){touch(r,e.animate(r));continue;}const p=e.turn(r);if((p.computer||e.single?.(r))&&now>=r.nextAt)touch(r,e.bot(r,p));else if(!p.computer&&now>=(r.gameType==='snake'?r.game.turnDeadline:r.turnDeadline))touch(r,e.timeout(r));}catch(err){console.error('board room error',err.message);touch(r,{stage:'cancelled',status:'Room closed due to an engine error.'});}}for(const [id,p] of presence)if(now-p.at>20000)presence.delete(id);for(const [id,i] of invites)if(now-i.at>60000)invites.delete(id);}
  function snapshot(r,id){if(!r)return null;const me=r.players.find(p=>p.id===id);const {host,players,...rest}=r;return {...rest,players:players.map(p=>({id:p.computer?null:p.id,name:p.name,color:p.color,computer:p.computer,diceValue:p.diceValue})),meColor:me?.color,isHost:host===id,rematchVotes:(r.votes||[]).length,humans:players.filter(p=>!p.computer).length,votes:undefined};}
@@ -63,7 +63,8 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
   }
   function schedule(r) {
     const player=engines[r.gameType].turn(r);
-    r.dueAt=Date.now()+(player.computer||engines[r.gameType].single?.(r)?900:r.gameType==='snake'?12000:15000);
+    const wait=r.gameType==='ludo'?engines.ludo.delay(r):(player.computer||engines[r.gameType].single?.(r)?900:12000);
+    r.dueAt=Date.now()+wait;
     if(r.gameType==='snake') r.dueAt=Math.min(r.dueAt,r.game.matchDeadline,r.game.turnDeadline);
     return r;
   }
@@ -113,7 +114,12 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
       }
     }
     if(n.stage==='finished')return settle(t,n,r.gameType==='ludo'?[n.winner]:n.game.winnerIds);
-    return schedule(n);
+    const scheduled=schedule(n);
+    if(r.gameType==='ludo'&&r.pawns&&n.pawns!==r.pawns){
+      const steps=Math.max(0,...n.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos))));
+      if(steps)scheduled.dueAt+=Math.max(800,steps*245+300);
+    }
+    return scheduled;
   }
   async function advance(code) {
     return transaction(async t=>{

@@ -263,6 +263,8 @@ button { font: inherit; }
   filter: drop-shadow(1px 1px 1px #0008);
 }
 .ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) linear both; }
+/* Desktop Safari: a persistent image receives a fresh WAAPI hop per square. */
+.ludo-pin.is-moving .ludo-pin-art.ludo-desktop-hop { animation: none; }
 /* Keep the selection indicator at the base, behind the pin artwork. */
 .ludo-movable-ring {
   display: block;

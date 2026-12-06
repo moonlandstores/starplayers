@@ -120,6 +120,22 @@ export function chooseHardBotPawn(pawns, color, dice) {
   }).sort((a,b)=>b.score-a.score || a.p.index-b.p.index)[0]?.p || null;
 }
 
+// Public, fixed pacing and difficulty rules for all free practice matches.
+export const LUDO_HUMAN_MS = 15000;
+export const LUDO_BOT_ROLL_MS = 5000;
+export const LUDO_BOT_SELECT_MS = 3000;
+export const LUDO_SINGLE_MS = 1200;
+export const LUDO_OPENING_MOVES = 8;
+export function ludoActionDelay(phase, computer, single = false) {
+  return computer ? (phase === 'select' ? LUDO_BOT_SELECT_MS : LUDO_BOT_ROLL_MS)
+    : single ? LUDO_SINGLE_MS : LUDO_HUMAN_MS;
+}
+export function chooseProgressiveBotPawn(pawns, color, dice, completedMoves = 0) {
+  return completedMoves < LUDO_OPENING_MOVES
+    ? chooseBotPawn(pawns, color, dice)
+    : chooseHardBotPawn(pawns, color, dice);
+}
+
 export function fairRoll() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
     const pool = new Uint32Array(1);

@@ -1,0 +1,12 @@
+StarPlayers Ludo V4 — cumulative V3 + V4 patch
+
+Merge frontend/ and backend/ into your existing StarPlayers source, replacing matching files. Keep existing project configuration and other assets. Commit and redeploy frontend and backend together. No new dependencies or data migration are required.
+
+V4 changes:
+- Desktop pointer devices use a persistent image and a new Web Animation hop for each square; mobile CSS animation and pin dimensions retained. Reduced-motion accessibility settings are respected.
+- Human action deadline: 15 seconds. Bots wait 5 seconds to roll and 3 seconds to choose a pin. A sole legal human pin auto-moves after 1.2 seconds. Server deadlines account for the preceding move animation.
+- Free practice: normal AI for the first 8 completed pawn moves, then hard AI. The same rule applies to all players, resets each match, and is not based on user spending or history. Entry-fee bot strategy and fair dice are unchanged.
+- Lobby removes long technical copy. Short plain-language computer opponent disclosures remain, including before entry. Play balance remains identified as such.
+- V3 names, mode design, pin assets and private-room fallback policy retained.
+
+Verification: 24 selected frontend/backend automated tests passed. JSX/JS syntax parsed. Isolated board component tested in Chromium at desktop and mobile viewport sizes with two consecutive animated hops each. Full Vite production build unavailable in this environment; Safari and deployed multiplayer have not been verified.

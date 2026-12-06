@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { getPawnCoord } from './ludoCoords';
 
 const IMG = '/images/LudoImages';
@@ -20,6 +20,25 @@ const LABELS = {
 
 const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMovable, isMoving, onClick }) {
   const lastTouchAt = useRef(0);
+  const art = useRef(null);
+  const previousPos = useRef(pawn.pos);
+  const desktopHop = typeof window !== 'undefined' && typeof Element !== 'undefined' &&
+    typeof Element.prototype.animate === 'function' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    const changed = previousPos.current !== pawn.pos;
+    previousPos.current = pawn.pos;
+    if (!desktopHop || !isMoving || !changed || !art.current) return;
+    const duration = parseFloat(getComputedStyle(art.current).getPropertyValue('--ludo-hop')) || 245;
+    const animation = art.current.animate([
+      { transform: 'translateY(0) scale(1)', offset: 0 },
+      { transform: 'translateY(-58%) scale(1.07)', offset: .45 },
+      { transform: 'translateY(0) scale(1.06,.93)', offset: .84 },
+      { transform: 'translateY(0) scale(1)', offset: 1 },
+    ], { duration, easing: 'linear', fill: 'none' });
+    return () => animation.cancel();
+  }, [desktopHop, isMoving, pawn.pos]);
   const handleSelect = (e) => {
     e.stopPropagation();
     if (isMovable) {
@@ -63,9 +82,10 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMov
     >
       {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
       <img
-        key={isMoving ? pawn.pos : 'rest'}
+        ref={art}
+        key={desktopHop ? 'desktop' : isMoving ? pawn.pos : 'rest'}
         src={`${IMG}/token-${pawn.color}.webp`}
-        className="ludo-pin-art"
+        className={'ludo-pin-art' + (desktopHop ? ' ludo-desktop-hop' : '')}
         alt=""
         aria-hidden="true"
         draggable={false}

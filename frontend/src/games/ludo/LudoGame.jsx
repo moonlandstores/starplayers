@@ -13,7 +13,8 @@ import {
   nextColor,
   isWinner,
   chooseBotPawn,
-  chooseHardBotPawn,
+  chooseProgressiveBotPawn,
+  ludoActionDelay,
   firstPlayerName,
   demoPayout,
   fairRoll,
@@ -60,6 +61,7 @@ const initialGame = {
   phase: 'roll',
   pendingRoll: null,
   sixCount: 0,
+  completedMoves: 0,
   movingPawnId: null,
   rollingColor: null,
   winnerColor: null,
@@ -364,7 +366,7 @@ function PracticeLudoGame({ onExit }) {
       setError(
         err?.message === 'Login required'
           ? 'Sign in to play online.'
-          : 'Live connection interrupted. Reconnecting…'
+          : 'Reconnecting…'
       );
     });
 
@@ -718,6 +720,7 @@ function PracticeLudoGame({ onExit }) {
           updateGame((old) => ({
             ...old,
             pawns: updated,
+            completedMoves: (old.completedMoves || 0) + 1,
             movingPawnId: null,
             stage: 'finished',
             phase: 'finished',
@@ -729,6 +732,7 @@ function PracticeLudoGame({ onExit }) {
           updateGame((old) => ({
             ...old,
             pawns: updated,
+            completedMoves: (old.completedMoves || 0) + 1,
             movingPawnId: null,
             phase: 'roll',
             turnColor: keepTurn ? pawn.color : nextColor(old.colors, pawn.color),
@@ -752,20 +756,20 @@ function PracticeLudoGame({ onExit }) {
     }
     const bot = game.mode === 'bots' && game.turnColor !== 'blue';
     const options = game.phase === 'select' ? legalPawns(game.pawns,game.turnColor,game.pendingRoll) : [];
-    const wait = bot || options.length === 1 ? 750 : 15000;
-    setLocalDeadline(Date.now()+15000);
+    const wait = ludoActionDelay(game.phase, bot, options.length === 1);
+    setLocalDeadline(Date.now()+wait);
     const timer = setTimeout(() => {
       if (gameRef.current !== game && (gameRef.current.phase !== game.phase || gameRef.current.turnColor !== game.turnColor || gameRef.current.stage !== 'playing')) return;
       if (game.phase === 'roll') rollDice(game.turnColor);
       else {
         const pick = options.length === 1 ? options[0] : bot && game.entryFee === 0
-          ? chooseHardBotPawn(game.pawns,game.turnColor,game.pendingRoll)
+          ? chooseProgressiveBotPawn(game.pawns,game.turnColor,game.pendingRoll,game.completedMoves || 0)
           : chooseBotPawn(game.pawns,game.turnColor,game.pendingRoll);
         if (pick) movePawn(pick);
       }
     },wait);
     return () => clearTimeout(timer);
-  }, [game.stage,game.mode,game.turnColor,game.phase,game.pendingRoll,game.pawns,game.entryFee,rollDice,movePawn]);
+  }, [game.stage,game.mode,game.turnColor,game.phase,game.pendingRoll,game.pawns,game.entryFee,game.completedMoves,rollDice,movePawn]);
 
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
 
@@ -775,11 +779,7 @@ function PracticeLudoGame({ onExit }) {
       <div className="ludo-lobby">
         <section className="ludo-lobby-card">
           <h1 className="ludo-lobby-title">🎲 LUDO</h1>
-          <div className="ludo-small">
-            Play-only balance • Fair game rules
-            {(mode === 'online' || mode === 'friends') &&
-              ` • ${socketConnected ? 'Socket.IO Live' : 'Connecting…'} (${liveLobby.online} online)`}
-          </div>
+
           {feeConfig.error && <p role="status">{feeConfig.error}</p>}
           {notice && <p role="status">{notice}</p>}
 
@@ -800,10 +800,10 @@ function PracticeLudoGame({ onExit }) {
           <div className="ludo-group-label">Choose how to play</div>
           <div className="ludo-mode-options">
             {[
-              ['online', 'Play Online', 'Live Socket.IO match · CPU fallback'],
-              ['bots', 'Bots', entryFee === 0 ? 'Hard AI · Free practice' : 'Computer rivals'],
+              ['online', 'Play Online', 'Players or computers'],
+              ['bots', 'Bots', entryFee === 0 ? 'Normal → Hard (free)' : 'Computer rivals'],
               ['pass', 'Local Friends', 'Share one device'],
-              ['friends', 'Online Friends', 'Live private room via Socket.IO'],
+              ['friends', 'Online Friends', entryFee ? 'Invite friends' : 'Friends or computers'],
             ].map(([value, label, subtitle]) => (
               <button
                 className="ludo-option"
@@ -882,7 +882,7 @@ function PracticeLudoGame({ onExit }) {
               </div>
               <div className="ludo-payout">
                 <div>
-                  💰 Wallet balance: <strong>₹{game.wallet}</strong>
+                  💰 Play balance: <strong>₹{game.wallet}</strong>
                 </div>
                 <div>Total pot: ₹{payout.pot}</div>
                 {mode==='pass'&&<div>One device · ₹{entryFee*count} total from this wallet. Winner payout returns to this wallet.</div>}
@@ -897,15 +897,7 @@ function PracticeLudoGame({ onExit }) {
             </>
           )}
 
-          {mode !== 'bots' && (
-            <div className="ludo-payout">
-              {mode === 'online'
-                ? 'Socket.IO se live matchmaking start hoga; khali seats par 15s baad CPU fill ho sakte hain.'
-                : mode === 'friends'
-                  ? entryFee ? 'Private entry room: invite friends. No automatic bot replacement.' : 'Free room: invite friends. Empty seats fill with computer players after 15 seconds.'
-                  : 'Share one phone. Each player taps the dice on their turn.'}
-            </div>
-          )}
+
 
           {error && <p className="ludo-lobby-error">{error}</p>}
 

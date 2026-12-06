@@ -608,6 +608,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     return <div className="ludo-lobby"><section className="ludo-lobby-card">
       <h2>{({pass:'Local Friends',friends:'Online Friends',online:'Play Online'})[mode]}</h2>{info}
       <p>{count} players · {rupees(stake)} per seat</p>
+      {mode==='online'&&<p>Computer players may fill empty seats after 15 seconds.</p>}
       {mode==='pass'&&<p>All seats use this wallet. Winner payout returns here.</p>}
       {Number.isInteger(feePercent)&&<p>Winner gets {rupees(stake*count-Math.floor(stake*count*feePercent/100))} after {feePercent}% fee.</p>}
       {!validCode&&<p>Enter the 24-character room code.</p>}
