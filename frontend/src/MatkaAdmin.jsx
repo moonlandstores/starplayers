@@ -1,36 +1,43 @@
 import React,{useState,useEffect} from 'react';
 import {api} from './practice';
-import {marketNames,ResultLine} from './games/matka/MatkaGame';
+import {marketNames,ResultLine,RoundTimes} from './games/matka/MatkaGame';
+const fields=[['startsAt','Predictions open','10:00'],['openCutoffAt','Open / Jodi cutoff','15:30'],['scheduledOpenAt','Open result time','15:45'],['closeCutoffAt','Close cutoff','17:30'],['scheduledCloseAt','Close result time','17:45']];
+const todayIST=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const formatIST=t=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST';
 function Market({item,reload}){
   const [value,setValue]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
-  const r=item.round, closing=r?.result?.OPEN_PANNA!=null;
+  const [date,setDate]=useState(todayIST),[times,setTimes]=useState(()=>Object.fromEntries(fields.map(([k,,v])=>[k,v])));
+  const schedule=Object.fromEntries(fields.map(([k])=>[k,Date.parse(date+'T'+times[k]+':00+05:30')]));
+  const valid=fields.every(([k],i)=>Number.isFinite(schedule[k])&&(i===0||schedule[k]>schedule[fields[i-1][0]]));
+  const r=item.round, closing=r?.result?.OPEN_PANNA!=null, scheduled=!!r?.startsAt;
   const label=closing?'Close panna':'Open panna';
-  const ready=!closing||Date.now()>=r.closeAvailableAt;
+  const earliest=closing?r?.closeAvailableAt:scheduled?r?.scheduledOpenAt:null;
+  const ready=(!earliest||r?.serverNow>=earliest)&&(scheduled||r?.state==='locked');
   useEffect(()=>setValue(''),[r?.id,closing]);
   async function action(path,extra={}){
     setBusy(true);setMessage('');
-    try{
-      await api('/admin/matka/'+path,{market:item.market,id:r?.id,...extra});
-      await reload();setMessage('Saved.');
-    }catch(e){setMessage(e.message);}finally{setBusy(false);}
+    try{await api('/admin/matka/'+path,{market:item.market,id:r?.id,...extra});await reload();setMessage('Saved.');}
+    catch(e){setMessage(e.message);}finally{setBusy(false);}
   }
   return <article className="mp-card">
-    <h3>{marketNames[item.market]}</h3><p>Status: {r?.state||'No round'}</p>
-    <p>Predictions: {r?.count||0}</p><ResultLine result={r?.result}/>
-    {!r||r.state==='published'?<button disabled={busy} onClick={()=>action('create')}>Create sample round</button>
-      :r.state==='open'?<button disabled={busy} onClick={()=>action('lock')}>Lock predictions</button>
-      :<form onSubmit={e=>{
-        e.preventDefault();
-        if(ready&&!busy&&confirm('Publish '+label+' '+value+' for '+marketNames[item.market]+'?'))
-          action(closing?'publish':'publish-open',closing?{close:value}:{open:value});
-      }}>
-        {closing&&<p>Close publication opens {new Date(r.closeAvailableAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST.</p>}
-        <label>{label} (3 digits)<input value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,3))}
-          disabled={!ready||busy} inputMode="numeric" pattern="[0-9]{3}" maxLength={3} required/></label>
+    <h3>{marketNames[item.market]}</h3><p>Predictions: {r?.count||0}</p><ResultLine result={r?.result}/>
+    {r&&<RoundTimes round={r}/>}
+    {!r||r.state==='published'?<details open><summary>New practice round schedule (IST)</summary>
+      <label>Round date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <div className="mp-admin-schedule">{fields.map(([k,label])=><label key={k}>{label}<input type="time" required value={times[k]} onChange={e=>setTimes(old=>({...old,[k]:e.target.value}))}/></label>)}</div>
+      {!valid&&<p role="alert">Set all five times in chronological order.</p>}
+      <p className="mp-muted">Open and Jodi stop at the Open cutoff. Close predictions remain available until their own cutoff. Timings cannot be changed after creating the round.</p>
+      <button disabled={busy||!valid} onClick={()=>action('create',schedule)}>Create practice round</button>
+    </details>:<>
+      {!scheduled&&r.state==='open'&&<button disabled={busy} onClick={()=>action('lock')}>Lock legacy predictions</button>}
+      {(scheduled||r.state==='locked')&&<form onSubmit={e=>{e.preventDefault();if(ready&&!busy&&value.length===3&&confirm('Publish '+label+' '+value+' for '+marketNames[item.market]+'?'))action(closing?'publish':'publish-open',closing?{close:value}:{open:value});}}>
+        {earliest&&<p>{label} publication available: {formatIST(earliest)}</p>}
+        <label>{label} (3 digits)<input value={value} onChange={e=>setValue(e.target.value.replace(/\D/g,'').slice(0,3))} disabled={!ready||busy} inputMode="numeric" pattern="[0-9]{3}" maxLength={3} required/></label>
         {value.length===3&&<p>{closing?'Close':'Open'} ank · {[...value].reduce((a,n)=>a+Number(n),0)%10}</p>}
         <button disabled={!ready||busy||value.length!==3}>Publish {label}</button>
       </form>}
+    </>}
     <p role="status">{message}</p>
   </article>;
 }
-export default function MatkaAdmin(){const [data,setData]=useState(null),[error,setError]=useState('');const reload=async()=>{setData(await api('/admin/matka'));setError('');};useEffect(()=>{reload().catch(e=>setError(e.message));const t=setInterval(()=>reload().catch(e=>setError(e.message)),5000);return()=>clearInterval(t);},[]);return <><h2>Matka sample results</h2><p className="sp-note">Create a free practice round, lock predictions, then publish Open panna. Publish Close panna at least two hours later. Local simulation rounds return amounts to the play balance (₹) using fixed practice multipliers. No payment wallet is involved. Published results cannot be changed. These are not verified market results.</p><button onClick={()=>reload().catch(e=>setError(e.message))}>Refresh rounds</button><p role="status">{error}</p><div className="mp-admin-grid">{data?.markets.map(item=><Market key={item.market} item={item} reload={reload}/>)}</div></>}
+export default function MatkaAdmin(){const [data,setData]=useState(null),[error,setError]=useState('');const reload=async()=>{setData(await api('/admin/matka'));setError('');};useEffect(()=>{reload().catch(e=>setError(e.message));const t=setInterval(()=>reload().catch(e=>setError(e.message)),5000);return()=>clearInterval(t);},[]);return <><h2>Matka practice schedules & results</h2><p className="sp-note">Set the five IST times before creating each practice round. Publish Open and Close results separately. Published results cannot be changed. Existing legacy rounds retain their previous lock and publication rules. Practice simulation only; no payment wallet changes. These are not verified market results.</p><button onClick={()=>reload().catch(e=>setError(e.message))}>Refresh rounds</button><p role="status">{error}</p><div className="mp-admin-grid">{data?.markets.map(item=><Market key={item.market} item={item} reload={reload}/>)}</div></>}

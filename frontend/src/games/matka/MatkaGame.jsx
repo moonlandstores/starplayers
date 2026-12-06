@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {io} from 'socket.io-client';
-import {Link,useParams} from 'react-router-dom';
+import {Link,useParams,useLocation} from 'react-router-dom';
+import {makePracticeLink,parsePracticeLink} from './practiceShare.js';
 import {api,refreshGameWallet,flushGameWallet} from '../../practice';
 import bg from './bg.png';
 import './Matka.css';
@@ -27,7 +28,7 @@ function Entries({entries=[]}){
     : <p className="mp-muted">No predictions yet.</p>;
 }
 
-function downloadSlip(round){
+function slipImage(round){
   const rows=round.predictions;
   const canvas=document.createElement('canvas');
   const width=1000, firstRow=340, rowHeight=66;
@@ -61,7 +62,7 @@ function downloadSlip(round){
   text('StarPlayers',219,214,42,gold,650,'center');
   text('https://starplayers.onrender.com',56,269,23,cream);
   text(marketNames[round.market],946,203,38,cream,700,'right');
-  text('Matka bet slip',946,241,24,gold,500,'right');
+  text('Practice selection slip',946,241,24,gold,500,'right');
   text('Bet type',74,324,23,cream,700);
   text('Number',317,324,23,cream,700,'center');
   text('Placed on (IST)',434,324,23,cream,700);
@@ -83,14 +84,62 @@ function downloadSlip(round){
   rounded(592,rowsEnd+25,354,70,10);ctx.fillStyle=gold;ctx.fill();
   text('Total',616,rowsEnd+71,27,ink,600);
   text(complete?rupees(total):'—',922,rowsEnd+73,34,ink,750,'right');
-  const link=document.createElement('a');
-  link.download='StarPlayers-'+round.market+'-'+round.id+'.png';
-  link.href=canvas.toDataURL('image/png');
-  document.body.append(link);
-  try{link.click();}finally{link.remove();}
+  const url=canvas.toDataURL('image/png');
+  const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
+  return new Blob([bytes],{type:'image/png'});
+
 }
 
+const timeIST=value=>value?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'numeric',minute:'2-digit',hour12:true}).format(value):'Not scheduled';
+const openTypes=['OPEN','OPEN_PANNA','JODI'];
+const closeTypes=['CLOSE','CLOSE_PANNA'];
+function allowedTypes(round,now){
+  if(!round||round.state!=='open')return [];
+  if(!round.startsAt)return Object.keys(predictionNames);
+  if(now<round.startsAt)return [];
+  return [...(now<round.openCutoffAt&&!round.result?.OPEN_PANNA?openTypes:[]),...(now<round.closeCutoffAt&&!round.result?.CLOSE_PANNA?closeTypes:[])];
+}
+function roundStatus(round,now){
+  if(!round)return 'No round';
+  if(round.state==='published')return 'Completed';
+  if(round.startsAt&&now<round.startsAt)return 'Upcoming';
+  const available=allowedTypes(round,now);
+  if(available.includes('OPEN'))return 'Open & Close available';
+  if(available.includes('CLOSE'))return 'Close only';
+  return round.result?'Awaiting Close result':'Awaiting Open result';
+}
+export function RoundTimes({round,now=round?.serverNow??Date.now()}){
+  if(round?.startsAt){const available=allowedTypes(round,now);return <div className="mp-times mp-schedule"><div className="mp-start-time"><small>Predictions open (IST)</small><strong>{timeIST(round.startsAt)}</strong></div><div><small>Open / Jodi cutoff</small><strong>{timeIST(round.openCutoffAt)}</strong><small>{now<round.startsAt?'Upcoming':available.includes('OPEN')?'Accepting':'Closed'}</small></div><div><small>Close cutoff</small><strong>{timeIST(round.closeCutoffAt)}</strong><small>{now<round.startsAt?'Upcoming':available.includes('CLOSE')?'Accepting':'Closed'}</small></div><div><small>Open result</small><strong>{timeIST(round.scheduledOpenAt)}</strong><small>{round.openPublishedAt?'Published '+timeIST(round.openPublishedAt):'Scheduled'}</small></div><div><small>Close result</small><strong>{timeIST(round.scheduledCloseAt)}</strong><small>{round.publishedAt?'Published '+timeIST(round.publishedAt):'Scheduled'}</small></div></div>}
+  const open=round?.openPublishedAt||(round?.closeAvailableAt?round.closeAvailableAt-7200000:null);
+  return <div className="mp-times"><div><small>Open result (IST)</small><strong>{timeIST(open||round?.scheduledOpenAt)}</strong><small>{open?'Published':round?.scheduledOpenAt?'Scheduled':'Set by admin'}</small></div><div><small>Close result (IST)</small><strong>{timeIST(round?.publishedAt||Math.max(round?.scheduledCloseAt||0,round?.closeAvailableAt||0))}</strong><small>{round?.publishedAt?'Published':round?.closeAvailableAt?'Earliest / scheduled':round?.scheduledCloseAt?'Scheduled':'Set by admin'}</small></div></div>;
+}
+function SlipActions({round}){
+  const [preview,setPreview]=useState(null),[feedback,setFeedback]=useState(''),[showLink,setShowLink]=useState(false);
+  const url=makePracticeLink(location.origin,round);
+  useEffect(()=>{setPreview(null);setShowLink(false);setFeedback('');},[round.id,round.predictions.length]);
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
+  async function save(){
+    try{
+      const blob=slipImage(round),name='StarPlayers-'+round.market+'-'+round.id+'.png';
+      const objectUrl=URL.createObjectURL(blob);setPreview(objectUrl);
+      const file=typeof File==='function'?new File([blob],name,{type:'image/png'}):null;
+      if(file&&navigator.share&&navigator.canShare?.({files:[file]})){
+        try{await navigator.share({files:[file]});return;}catch(e){if(e.name==='AbortError')return;}
+      }
+      const a=document.createElement('a');a.href=objectUrl;a.download=name;document.body.append(a);a.click();a.remove();
+      setFeedback('If the image does not download, open the preview and save it from your browser.');
+    }catch(e){setFeedback('Image unavailable. Please try again.');}
+  }
+  async function share(){
+    if(!url)return;
+    setShowLink(true);
+    try{if(navigator.share){await navigator.share({title:'StarPlayers practice selections',text:'Review these practice selections before confirming.',url});return;}}catch(e){if(e.name==='AbortError')return;}
+    try{await navigator.clipboard.writeText(url);setFeedback('Link copied.');}catch{setFeedback('Copy the link below.');}
+  }
+  return <><div className="mp-slip-actions"><button type="button" onClick={save}>Save image (PNG)</button>{url&&<button type="button" onClick={share}>Share latest selections</button>}</div>{preview&&<a className="mp-slip-preview" href={preview} target="_blank" rel="noopener noreferrer">Open image / long-press to save</a>}{showLink&&url&&<label>Share link (latest confirmation only)<input readOnly value={url} onFocus={e=>e.target.select()}/></label>}<p className="mp-muted" role="status">{feedback}</p></>;
+}
 export default function MatkaGame(){
+  const loc=useLocation();
   const {market:raw}=useParams(),market=Object.hasOwn(marketNames,raw)?raw:null,historyPage=raw==='history';
   const [data,setData]=useState(null),[type,setType]=useState('OPEN'),[selected,setSelected]=useState([]),[selectionCoins,setSelectionCoins]=useState('10'),[filter,setFilter]=useState(''),[date,setDate]=useState(''),[marketFilter,setMarketFilter]=useState('all'),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
 
@@ -110,8 +159,14 @@ export default function MatkaGame(){
   },[]);
 
   const round=data?.markets.find(m=>m.market===market)?.round;
+  const [now,setNow]=useState(Date.now());
+  useEffect(()=>{const offset=(data?.markets.find(m=>m.round)?.round?.serverNow??Date.now())-Date.now();const tick=()=>setNow(Date.now()+offset);tick();const t=setInterval(tick,1000);return()=>clearInterval(t);},[data]);
+  const available=allowedTypes(round,now);
+  const draftOpen=selected.every(p=>available.includes(p.type));
+  useEffect(()=>{if(available.length&&!available.includes(type)){setType(available[0]);setFilter('');}},[available.join(','),type]);
   useEffect(()=>{setType('OPEN');setSelected([]);setSelectionCoins('10');setFilter('');setMessage('');},[market,round?.id]);
 
+  const shared=useMemo(()=>parsePracticeLink(loc.search,market),[loc.search,market]);
   const saved=round?.predictions||[];
   const max=20;
   const draft=selected;
@@ -139,7 +194,7 @@ export default function MatkaGame(){
 
   async function submit(e){
     e.preventDefault();
-    if(submitting.current||!round||!draft.length)return;
+    if(submitting.current||!round||!draft.length||!draftOpen)return;
     submitting.current=true;
     setBusy(true);
     setMessage('');
@@ -180,15 +235,17 @@ export default function MatkaGame(){
           {history.length?history.map(r=><article className="mp-history" key={r.id}><strong>{marketNames[r.market]} · {day(r.createdAt)}</strong><ResultLine result={r.result}/><Entries entries={(r.predictions||[]).filter(p=>!date||day(p.at||r.createdAt)===date)}/></article>):<p>No matching predictions.</p>}
         </section>
       ) : !market ? (
-        <div className="mp-market-grid">{Object.entries(marketNames).map(([k,n])=>{const r=data?.markets.find(m=>m.market===k)?.round;return <Link key={k} className="mp-market-link" to={'/matka/'+k}><span className="mp-market-status">{r?.state||'No round'}</span><h2>{n}</h2><ResultLine result={r?.result}/><span>Open market →</span></Link>})}</div>
+        <div className="mp-market-grid">{Object.entries(marketNames).map(([k,n])=>{const r=data?.markets.find(m=>m.market===k)?.round;return <Link key={k} className="mp-market-link" to={'/matka/'+k}><span className="mp-market-status">{roundStatus(r,now)}</span><h2>{n}</h2>{k==='kalyan'&&<RoundTimes round={r} now={now}/>}<ResultLine result={r?.result}/><span>Open market →</span></Link>})}</div>
       ) : (
         <>
           <section className="mp-card">
-            <div className="mp-round-head"><h3>Current round</h3><span>{round?.state||'No round'}</span></div>
+            <div className="mp-round-head"><h3>Current round</h3><span>{roundStatus(round,now)}</span></div>
+            {market==='kalyan'&&<RoundTimes round={round} now={now}/>}
             <ResultLine result={round?.result}/>
-            {round?.state==='open' ? (
+            {shared&&<div className="mp-shared-draft"><strong>Shared practice selections</strong><p>{shared.rows.map(p=>predictionNames[p.type]+' '+p.number+' · ₹'+p.selectionCoins).join(' / ')}</p>{round?.id===shared.round&&shared.rows.every(p=>available.includes(p.type))?<button type="button" disabled={busy} onClick={()=>{setSelected(shared.rows);setMessage('Draft loaded. Review amounts and confirm only if you wish.');}}>Load selections</button>:<p>This round is closed or changed. Selections are view-only.</p>}</div>}
+            {available.length>0 ? (
               <form className="mp-select-form" onSubmit={submit}>
-                <div className="mp-type-tabs">{simpleTypes.map(([k,label])=><button type="button" key={k} aria-pressed={type===k} onClick={()=>{setType(k);setFilter('');}}>{label}</button>)}</div>
+                <div className="mp-type-tabs">{simpleTypes.map(([k,label])=><button type="button" key={k} aria-pressed={type===k} disabled={!available.includes(k)} onClick={()=>{setType(k);setFilter('');}}>{label}</button>)}</div>
                 <p className="mp-muted mp-inline-note">Choose up to 20 numbers per confirmation.</p>
 
                 <div className="mp-coins">
@@ -201,7 +258,7 @@ export default function MatkaGame(){
                 {length===3&&<label className="mp-search">Search<input value={filter} inputMode="numeric" maxLength={3} onChange={e=>setFilter(e.target.value.replace(/\D/g,''))} placeholder="103"/></label>}
 
                 <strong className="mp-step-title">Choose numbers</strong>
-                <div className={'mp-number-grid '+(length>1?'mp-jodi':'')} key={type}>{numbers.map(n=>{const k=type+':'+n,active=draft.find(p=>key(p)===k);return <button type="button" key={n} aria-pressed={!!active} disabled={busy||(!active&&(!validCoins||draft.length>=max))} onClick={()=>toggle(n)}>{n}{active&&<small>₹{active.selectionCoins}</small>}{length===3&&<small>Ank {ank(n)}</small>}</button>})}</div>
+                <div className={'mp-number-grid '+(length>1?'mp-jodi':'')} key={type}>{numbers.map(n=>{const k=type+':'+n,active=draft.find(p=>key(p)===k);return <button type="button" key={n} aria-pressed={!!active} disabled={busy||!available.includes(type)||(!active&&(!validCoins||draft.length>=max))} onClick={()=>toggle(n)}>{n}{active&&<small>₹{active.selectionCoins}</small>}{length===3&&<small>Ank {ank(n)}</small>}</button>})}</div>
 
                 <div className="mp-picked">
                   <strong>{draft.length}</strong> selected · ₹{draft.reduce((sum,p)=>sum+p.selectionCoins,0).toLocaleString()}
@@ -209,19 +266,17 @@ export default function MatkaGame(){
                 </div>
 
                 {sim&&total>data.coins&&<p role="alert">Insufficient playable balance.</p>}
-                <button disabled={busy||!draft.length||(sim&&total>data.coins)}>{busy?'Saving…':'Confirm'}</button>
+                {!draftOpen&&<p role="alert">Some selected types have closed. Remove those selections to continue.</p>}<button disabled={busy||!draft.length||!draftOpen||(sim&&total>data.coins)}>{busy?'Saving…':'Confirm'}</button>
               </form>
             ) : (
-              <p>{round?.state==='locked'?(round.result?'Open published. Waiting for Close result.':'Predictions closed. Waiting for Open result.'):round?.state==='published'?'Result published.':'Waiting for admin to create a round.'}</p>
+              <p>{roundStatus(round,now)}. {round?.state==='published'?'All predictions settled.':round?.startsAt&&now<round.startsAt?'Predictions will open at the scheduled time.':round?.result?'Open predictions settled. Close and Jodi remain pending.':round?'Waiting for admin to publish the result.':'Waiting for admin to create a round.'}</p>
             )}
             <p role="status">{message}</p>
           </section>
 
           <section className="mp-card">
             <h3>Your saved predictions</h3>
-            {saved.length>0&&<button type="button" onClick={()=>{
-              try{downloadSlip(round);}catch{setMessage('Slip download nahi hui. Dobara try karein.');}
-            }}>Download bet slip (PNG)</button>}
+            {saved.length>0&&<SlipActions round={round}/>}
             <Entries entries={saved}/>
             <Link className="mp-history-link" to="/matka/history">View full prediction history →</Link>
           </section>

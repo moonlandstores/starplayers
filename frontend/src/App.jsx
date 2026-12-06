@@ -1,3 +1,4 @@
+import {practiceRedirect} from './games/matka/practiceShare.js';
 import { ADMIN_ROOT } from './adminNavigation.js';
 import {CashDeposits} from './AdminDesk.jsx';
 import BankWithdrawal from './BankWithdrawal.jsx';
@@ -194,7 +195,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
         const u = await withTimeout(api('/login', { username, password }), 10000);
         await onLogin(u);
         const room = new URLSearchParams(location.search).get('room');
-        navigate(room && /^(?:[A-F0-9]{12}|[0-9]{5})$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/');
+        navigate(practiceRedirect(location.search)||(room && /^(?:[A-F0-9]{12}|[0-9]{5})$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/'));
       } else if (mode === 'signup') {
         const r = await withTimeout(api('/register', { name, phone, email, referrerId }), 10000);
         change('login');
@@ -1067,7 +1068,7 @@ function Shell() {
             ) : (
               <Navigate
                 to={
-                  type === 'ludo' && new URLSearchParams(location.search).has('room')
+                  (type === 'ludo' && new URLSearchParams(location.search).has('room')) || (type === 'matka' && practiceRedirect(location.search))
                     ? '/login' + location.search
                     : '/login'
                 }

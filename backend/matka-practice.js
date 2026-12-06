@@ -13,16 +13,31 @@ const {balancePath,balanceOf}=require('./game-wallet');
 const scoreRules=Object.freeze({OPEN:9,CLOSE:9,JODI:90,SINGLE:150,DOUBLE:300,TRIPLE:600});
 const multiplier=(type,number,rules=scoreRules)=>type.endsWith('PANNA')?rules[new Set(number).size===3?'SINGLE':new Set(number).size===2?'DOUBLE':'TRIPLE']:rules[type];
 const asEntries=e=>Array.isArray(e)?e:e?[e]:[];
-const view=(r,id)=>r?{id:r.id,market:r.market,state:r.state,createdAt:r.createdAt,lockedAt:r.lockedAt||null,closeAvailableAt:r.closeAvailableAt||null,publishedAt:r.publishedAt||null,result:r.result||null,prediction:asEntries(r.entries?.[id])[0]||null,predictions:asEntries(r.entries?.[id]),simulation:!!r.simulation,rules:r.rules||null,feePercent:r.feePercent||0,count:Object.values(r.entries||{}).reduce((n,e)=>n+asEntries(e).length,0)}:null;
+const scheduleKeys=['startsAt','openCutoffAt','scheduledOpenAt','closeCutoffAt','scheduledCloseAt'];
+const hasSchedule=r=>Number.isSafeInteger(r?.startsAt)&&Number.isSafeInteger(r?.openCutoffAt)&&Number.isSafeInteger(r?.closeCutoffAt);
+const openTypes=['OPEN','OPEN_PANNA','JODI'],closeTypes=['CLOSE','CLOSE_PANNA'];
+function availableTypes(r,now){
+ if(!r||r.state!=='open')return [];
+ if(!hasSchedule(r))return Object.keys(types);
+ if(now<r.startsAt)return [];
+ return [...(now<r.openCutoffAt&&!r.result?.OPEN_PANNA?openTypes:[]),...(now<r.closeCutoffAt&&!r.result?.CLOSE_PANNA?closeTypes:[])];
+}
+function scheduleFrom(body){
+ if(!['startsAt','openCutoffAt','closeCutoffAt'].some(k=>body[k]!=null))return null;
+ const values=scheduleKeys.map(k=>body[k]);
+ if(!values.every(v=>Number.isSafeInteger(v)&&v>0&&v<=8640000000000000)||values.some((v,i)=>i>0&&v<=values[i-1]))throw fail(400,'Set five valid times in order: start, Open cutoff, Open result, Close cutoff, Close result.');
+ return Object.fromEntries(scheduleKeys.map((k,i)=>[k,values[i]]));
+}
+const view=(r,id,now=Date.now())=>r?{id:r.id,market:r.market,state:r.state,createdAt:r.createdAt,lockedAt:r.lockedAt||null,openPublishedAt:r.openPublishedAt||null,startsAt:r.startsAt||null,openCutoffAt:r.openCutoffAt||null,closeCutoffAt:r.closeCutoffAt||null,availableTypes:availableTypes(r,now),serverNow:now,scheduledOpenAt:r.scheduledOpenAt||null,scheduledCloseAt:r.scheduledCloseAt||null,closeAvailableAt:r.closeAvailableAt||null,publishedAt:r.publishedAt||null,result:r.result||null,prediction:asEntries(r.entries?.[id])[0]||null,predictions:asEntries(r.entries?.[id]),simulation:!!r.simulation,rules:r.rules||null,feePercent:r.feePercent||0,count:Object.values(r.entries||{}).reduce((n,e)=>n+asEntries(e).length,0)}:null;
 function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScoring=false,localAccess=localScoring,clock=Date.now}){
  const aut=wrap(auth),staffAuth=wrap(adminAuth),adm=wrap((req,res,next)=>{if(!isAdmin(req.player))throw fail(403,'Admin access required');return next();});
  const broadcast=()=>app.locals?.broadcastMatka?.();
  const marketOf=m=>{if(!markets.includes(m))throw fail(400,'Invalid practice market');return m;};
  const getCurrent=async(t,m)=>{const p=await t.get(current(m));return p?await t.get(round(p.id)):null;};
  const active=async(t,id)=>{const [u,c]=await Promise.all([t.get(player(id)),settings(t)]);if(!u?.password||u.suspended||!hasAccess(u,localAccess)||!c.games.matka)throw fail(403,'Practice game unavailable');return u;};
- app.get('/api/matka/status',aut,wrap(async(req,res)=>{const id=req.player.id;const [u,latest,history]=await Promise.all([store.get(player(id)),Promise.all(markets.map(m=>getCurrent(store,m))),store.list('matkaRounds',{limit:30,sort:'createdAt'})]);const sim=localScoring?await store.get(balancePath(id)):null;res.json({simulation:localScoring,coins:localScoring?balanceOf(sim):null,points:u.matkaPoints||0,rules:localScoring?scoreRules:null,markets:latest.map((r,i)=>({market:markets[i],round:view(r,id)})),history:history.filter(r=>r.entries?.[id]).map(r=>view(r,id))});}));
- app.get('/api/admin/matka',staffAuth,adm,wrap(async(req,res)=>res.json({markets:await Promise.all(markets.map(async m=>({market:m,round:view(await getCurrent(store,m),null)})))})));
- app.post('/api/admin/matka/create',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{const m=marketOf(req.body.market),id=randomUUID();await store.tx(async t=>{const r=await getCurrent(t,m);if(r&&r.state!=='published')throw fail(409,'Finish the current practice round first');const config=await t.get('settings/practice');const savedFee=config?.flightFees?.matka||0;const feePercent=localScoring&&Number.isInteger(savedFee)&&savedFee>=0&&savedFee<=30?savedFee:0;const next={id,market:m,state:'open',createdAt:Date.now(),entries:{},simulation:localScoring,feePercent,...(localScoring?{rules:scoreRules}:{})};t.set(round(id),next);t.set(current(m),{id});t.set(`adminAudit/${id}_create`,{at:Date.now(),actor:req.player.id,action:'matka_sample_created',target:id});});broadcast();res.json({id});}));
+ app.get('/api/matka/status',aut,wrap(async(req,res)=>{const id=req.player.id;const [u,latest,history]=await Promise.all([store.get(player(id)),Promise.all(markets.map(m=>getCurrent(store,m))),store.list('matkaRounds',{limit:30,sort:'createdAt'})]);const sim=localScoring?await store.get(balancePath(id)):null;res.json({simulation:localScoring,coins:localScoring?balanceOf(sim):null,points:u.matkaPoints||0,rules:localScoring?scoreRules:null,markets:latest.map((r,i)=>({market:markets[i],round:view(r,id,clock())})),history:history.filter(r=>r.entries?.[id]).map(r=>view(r,id,clock()))});}));
+ app.get('/api/admin/matka',staffAuth,adm,wrap(async(req,res)=>res.json({markets:await Promise.all(markets.map(async m=>({market:m,round:view(await getCurrent(store,m),null,clock())})))})));
+ app.post('/api/admin/matka/create',staffAuth,adm,rate(30,60000),wrap(async(req,res)=>{const m=marketOf(req.body.market),id=randomUUID();const schedule=scheduleFrom(req.body);const {scheduledOpenAt,scheduledCloseAt}=req.body;if(!schedule&&(scheduledOpenAt!=null||scheduledCloseAt!=null)){if(!Number.isSafeInteger(scheduledOpenAt)||!Number.isSafeInteger(scheduledCloseAt)||scheduledOpenAt<=0||scheduledCloseAt>8640000000000000||scheduledCloseAt-scheduledOpenAt<7200000)throw fail(400,'Set valid Open and Close times at least two hours apart.');}await store.tx(async t=>{const r=await getCurrent(t,m);if(r&&r.state!=='published')throw fail(409,'Finish the current practice round first');const config=await t.get('settings/practice');const savedFee=config?.flightFees?.matka||0;const feePercent=localScoring&&Number.isInteger(savedFee)&&savedFee>=0&&savedFee<=30?savedFee:0;const next={id,market:m,state:'open',createdAt:clock(),...(schedule|| (scheduledOpenAt!=null?{scheduledOpenAt,scheduledCloseAt}:{})),entries:{},simulation:localScoring,feePercent,...(localScoring?{rules:scoreRules}:{})};t.set(round(id),next);t.set(current(m),{id});t.set(`adminAudit/${id}_create`,{at:Date.now(),actor:req.player.id,action:'matka_sample_created',target:id});});broadcast();res.json({id});}));
  app.post('/api/matka/predict',aut,rate(30,60000),wrap(async(req,res)=>{
    const {market,id,type,number,submissionId}=req.body;
    const m=marketOf(market),uid=req.player.id,batch=req.body.predictions??[{type,number}];
@@ -38,7 +53,7 @@ function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScori
      if(!r||r.id!==id)throw fail(409,'Round changed');
      const old=asEntries(r.entries[uid]);
      if(submissionId&&old.some(p=>p.submissionId===submissionId))return;
-     if(r.state!=='open')throw fail(409,'Round is not accepting predictions');
+     const allowed=availableTypes(r,clock());if(batch.some(p=>!allowed.includes(p.type)))throw fail(409,'One or more prediction types are closed or not yet accepting selections. Refresh and review your draft.');
      const entryKey=p=>p.type+':'+p.number;
      const seen=new Set(submissionId?[]:old.map(entryKey));
      const additions=[];
@@ -105,11 +120,12 @@ function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScori
        if(r.result.OPEN_PANNA===open)return {duplicate:true};
        throw fail(409,'Open panna is already published');
      }
-     if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');
      const at=clock();
+     if(hasSchedule(r)){if(r.state==='published'||at<r.scheduledOpenAt)throw fail(409,'Open result cannot be published before its scheduled time.');}
+     else if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');
      const result={OPEN_PANNA:open,OPEN:digit(open)};
      const entries=await settlePhase(t,r,result);
-     t.set(round(r.id),{...r,result,entries,openPublishedAt:at,closeAvailableAt:at+2*60*60*1000});
+     t.set(round(r.id),{...r,result,entries,openPublishedAt:at,closeAvailableAt:hasSchedule(r)?r.scheduledCloseAt:at+2*60*60*1000});
      t.set(`adminAudit/${r.id}_open`,{at,actor:req.player.id,action:'matka_open_published',target:r.id});
      return {duplicate:false};
    });
@@ -120,6 +136,6 @@ function matkaRoutes({app,store,wrap,auth,adminAuth=auth,rate,isAdmin,localScori
    if(open==null)throw fail(409,'Publish Open panna first.');
    if(req.body.open!==undefined&&req.body.open!==open)throw fail(409,'Published Open panna cannot be changed.');
    const result=results(open,req.body.close);
-   if(r.state==='published'){if(r.result.OPEN_PANNA===result.OPEN_PANNA&&r.result.CLOSE_PANNA===result.CLOSE_PANNA)return {duplicate:true};throw fail(409,'Published result is immutable');}if(r.state!=='locked')throw fail(409,'Lock predictions before publishing');if(!r.closeAvailableAt||clock()<r.closeAvailableAt)throw fail(409,'Close panna opens two hours after Open publication.');const entries=await settlePhase(t,r,result);t.set(round(r.id),{...r,entries,result,state:'published',publishedAt:Date.now()});t.set(`adminAudit/${r.id}_publish`,{at:Date.now(),actor:req.player.id,action:'matka_sample_published',target:r.id});return {duplicate:false};});if(!out.duplicate)broadcast();res.json(out);}));
+   if(r.state==='published'){if(r.result.OPEN_PANNA===result.OPEN_PANNA&&r.result.CLOSE_PANNA===result.CLOSE_PANNA)return {duplicate:true};throw fail(409,'Published result is immutable');}if(!hasSchedule(r)&&r.state!=='locked')throw fail(409,'Lock predictions before publishing');if(!r.closeAvailableAt||clock()<r.closeAvailableAt)throw fail(409,'Close result cannot be published before its available time.');const entries=await settlePhase(t,r,result);t.set(round(r.id),{...r,entries,result,state:'published',publishedAt:clock()});t.set(`adminAudit/${r.id}_publish`,{at:Date.now(),actor:req.player.id,action:'matka_sample_published',target:r.id});return {duplicate:false};});if(!out.duplicate)broadcast();res.json(out);}));
 }
-module.exports={matkaRoutes,results};
+module.exports={matkaRoutes,results,availableTypes,scheduleFrom};
