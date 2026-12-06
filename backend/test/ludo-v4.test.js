@@ -7,8 +7,8 @@ test('fixed human and bot pacing: actual deadlines, single move and bot roll/sel
  const e=await engine;
  assert.equal(e.ludoActionDelay('roll',false),15000);
  assert.equal(e.ludoActionDelay('select',false),15000);
- assert.equal(e.ludoActionDelay('select',false,true),1200);
- assert.equal(e.ludoActionDelay('roll',true),5000);
+ assert.equal(e.ludoActionDelay('select',false,true),500);
+ assert.equal(e.ludoActionDelay('roll',true),2000);
  assert.equal(e.ludoActionDelay('select',true,true),3000);
  const s=await makeService();let r=s.create(user,{game:'ludo',count:2,mode:'online'});
  s.tick(r.deadline+1);r=s.active(user.id);
@@ -19,7 +19,7 @@ test('fixed human and bot pacing: actual deadlines, single move and bot roll/sel
  const pawn=r.pawns.find(p=>p.color===human.color);pawn.pos=1;
  r=s.act(user,{code:r.code,revision:r.revision,action:'move',pawnId:pawn.id});
  assert.equal(r.turn,bot.color);assert.equal(r.completedMoves,1);
- assert.equal(r.nextAt-r.updatedAt,5800);assert.equal(r.turnDeadline,r.nextAt);
+ assert.equal(r.nextAt-r.updatedAt,2300);assert.equal(r.turnDeadline-r.nextAt,13000);
  const rev=r.revision;s.tick(r.nextAt-1);assert.equal(s.active(user.id).revision,rev);
  s.tick(r.nextAt);assert.equal(s.active(user.id).revision,rev+1);
 });

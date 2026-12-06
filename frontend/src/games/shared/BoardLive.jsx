@@ -559,7 +559,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
           firstRead.current=false;setRoom(result.room);setReady(true);
         }
       }catch(e){if(active&&n===version.current)setReady(false);}
-      if(active)timer=setTimeout(poll,document.hidden?5000:1200);
+      if(active)timer=setTimeout(poll,document.hidden?5000:game==='ludo'?800:1200);
     }
     async function config(){
       try{const data=await api('/game-fees');if(active)setRates(data.rates);}
@@ -636,7 +636,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   if(game==='ludo'&&r.stage==='playing') return <LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
       canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
       movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
-      onExit={onBack} winner={r.winner} animateMoves turnDeadline={r.dueAt}
+      onExit={()=>{if(window.confirm('Return to lobby? This match stays active and can be resumed.'))onBack();}} winner={r.winner} animateMoves turnDeadline={r.turnDeadline||r.dueAt}
       modeLabel={({pass:'Local Friends',friends:'Online Friends',online:'Live Online',bots:'vs Bots'})[r.mode]||'Ludo'}
       balance={balance==null?null:balance/100} winAmount={(r.stakePaise*r.count-Math.floor(r.stakePaise*r.count*r.feePercent/100))/100}
       matchInfo={'Entry '+rupees(r.stakePaise)+' · Fee '+r.feePercent+'%'+(error?' · '+error:!ready?' · Reconnecting…':'')}

@@ -194,7 +194,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
         const u = await withTimeout(api('/login', { username, password }), 10000);
         await onLogin(u);
         const room = new URLSearchParams(location.search).get('room');
-        navigate(room && /^[A-F0-9]{12}$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/');
+        navigate(room && /^(?:[A-F0-9]{12}|[0-9]{5})$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/');
       } else if (mode === 'signup') {
         const r = await withTimeout(api('/register', { name, phone, email, referrerId }), 10000);
         change('login');

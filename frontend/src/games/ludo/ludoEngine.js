@@ -122,9 +122,9 @@ export function chooseHardBotPawn(pawns, color, dice) {
 
 // Public, fixed pacing and difficulty rules for all free practice matches.
 export const LUDO_HUMAN_MS = 15000;
-export const LUDO_BOT_ROLL_MS = 5000;
+export const LUDO_BOT_ROLL_MS = 2000;
 export const LUDO_BOT_SELECT_MS = 3000;
-export const LUDO_SINGLE_MS = 1200;
+export const LUDO_SINGLE_MS = 500;
 export const LUDO_OPENING_MOVES = 8;
 export function ludoActionDelay(phase, computer, single = false) {
   return computer ? (phase === 'select' ? LUDO_BOT_SELECT_MS : LUDO_BOT_ROLL_MS)
@@ -144,4 +144,11 @@ export function fairRoll() {
     return (pool[0] % 6) + 1;
   }
   return Math.floor(Math.random() * 6) + 1;
+}
+
+// A departed free-play seat uses ordinary legal moves, prioritizing captures.
+export function chooseCaptureFirstPawn(pawns,color,dice){
+ const options=legalPawns(pawns,color,dice);
+ const captures=options.filter(p=>projectedMove(pawns,p.id,dice)?.capturedIds.length);
+ return captures.length?captures.sort((a,b)=>projectedMove(pawns,b.id,dice).capturedIds.length-projectedMove(pawns,a.id,dice).capturedIds.length)[0]:chooseBotPawn(pawns,color,dice);
 }

@@ -12,6 +12,6 @@ async function rules(){const e=await engine;
  single,
  delay:r=>e.ludoActionDelay(r.phase,Boolean(r.players.find(p=>p.color===r.turn)?.computer),single(r)),
  timeout:r=>apply(r,r.players.find(p=>p.color===r.turn),{action:r.phase==='roll'?'roll':'move',pawnId:r.phase==='select'?e.chooseBotPawn(r.pawns,r.turn,r.dice)?.id:undefined}),
- bot:(r,p)=>apply(r,p,{action:r.phase==='roll'?'roll':'move',pawnId:r.phase==='select'?(p.computer&&!r.stakePaise?e.chooseProgressiveBotPawn(r.pawns,p.color,r.dice,r.completedMoves||0):e.chooseBotPawn(r.pawns,p.color,r.dice))?.id:undefined}),
+ bot:(r,p)=>apply(r,p,{action:r.phase==='roll'?'roll':'move',pawnId:r.phase==='select'?(p.departed?e.chooseCaptureFirstPawn(r.pawns,p.color,r.dice):p.computer&&!r.stakePaise?e.chooseProgressiveBotPawn(r.pawns,p.color,r.dice,r.completedMoves||0):e.chooseBotPawn(r.pawns,p.color,r.dice))?.id:undefined}),
  };}
 module.exports=rules;

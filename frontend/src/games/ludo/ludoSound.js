@@ -1,7 +1,7 @@
 /** Self-contained, original board-game audio effects.
  * No copyrighted samples or external downloads. Lazy audio context for mobile Safari.
  */
-export const HOP_MS = 245;
+export const HOP_MS = 180;
 let audioCtx = null;
 let soundEnabled = true;
 

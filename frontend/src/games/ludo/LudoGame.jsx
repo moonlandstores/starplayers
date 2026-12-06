@@ -108,15 +108,17 @@ function PracticeLudoGame({ onExit }) {
   const storedUser = getStoredUser();
   const initialRoom = getInitialRoomCode();
   const [table,setTable]=useState(null);
+  const [resumeRoom,setResumeRoom]=useState(null);
   const [mode, setMode] = useState(initialRoom ? 'friends' : 'online');
   const [roomCode, setRoomCode] = useState(initialRoom);
   const [count, setCount] = useState(2);
-  const [entryFee, setEntryFee] = useState(100);
+  const [entryFee, setEntryFee] = useState(0);
   const feeConfig = usePracticeFee('ludo', count);
   const [starting, setStarting] = useState(false);
   const startGuard = useRef(false);
   const name = firstPlayerName(storedUser.name);
   const [localDeadline, setLocalDeadline] = useState(null);
+  const botClock = useRef(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [liveBusy, setLiveBusy] = useState(false);
@@ -332,8 +334,8 @@ function PracticeLudoGame({ onExit }) {
           invites: Array.isArray(status?.invites) ? status.invites : [],
         });
         if (status?.room) {
-          applyServerRoom(status.room, mode);
-        }
+          if(gameRef.current.stage==='lobby')setResumeRoom(status.room);else applyServerRoom(status.room, mode);
+        } else setResumeRoom(null);
       } catch {
         /* Ignore transient lobby poll error while socket is active */
       } finally {
@@ -354,7 +356,7 @@ function PracticeLudoGame({ onExit }) {
         } else {
           setSocketConnected(true);
           setError('');
-          if (res.room) applyServerRoom(res.room, mode);
+          if (res.room) {if(gameRef.current.stage==='lobby')setResumeRoom(res.room);else applyServerRoom(res.room, mode);}
         }
       });
       refreshLobby();
@@ -384,8 +386,8 @@ function PracticeLudoGame({ onExit }) {
         invites: Array.isArray(payload.invites) ? payload.invites : old.invites,
       }));
       if (payload.room) {
-        applyServerRoom(payload.room, mode);
-      }
+        if(gameRef.current.stage==='lobby')setResumeRoom(payload.room);else applyServerRoom(payload.room, mode);
+      } else setResumeRoom(null);
     });
 
     refreshLobby();
@@ -431,6 +433,7 @@ function PracticeLudoGame({ onExit }) {
       try {
         const res = await socketCommand(socketRef.current, 'ludo', actionName, body);
         if (res?.room) applyServerRoom(res.room, mode);
+        if(actionName==='create'||actionName==='join')setResumeRoom(null);
         if (typeof res?.online === 'number') {
           setLiveLobby((old) => ({ ...old, online: res.online }));
         }
@@ -449,6 +452,7 @@ function PracticeLudoGame({ onExit }) {
 
   const exitGame = useCallback(async () => {
     const g = gameRef.current;
+    if (g.stage === 'playing' && !window.confirm('Exit match? Leaving may result in a loss. OK = Exit, Cancel = Continue.')) return;
     if ((g.mode === 'online' || g.mode === 'friends') && g.roomCode && g.stage !== 'lobby') {
       try {
         await socketCommand(socketRef.current, 'ludo', 'leave', {
@@ -456,7 +460,8 @@ function PracticeLudoGame({ onExit }) {
           revision: g.revision,
         });
       } catch {
-        /* Safe exit even if already closed */
+        setError('Could not leave the match. Please reconnect and try again.');
+        return;
       }
     }
     clearActions();
@@ -480,7 +485,7 @@ function PracticeLudoGame({ onExit }) {
       stage: 'lobby',
       mode: prev.mode,
       wallet: prev.wallet,
-      roomCode: prev.roomCode,
+      roomCode: '',
     }));
   }, [clearActions, runBoardCmd, updateGame]);
 
@@ -568,7 +573,7 @@ function PracticeLudoGame({ onExit }) {
       mode: targetMode === 'friends' ? 'friends' : 'online',
       count,
       name: cleanName,
-      botFallback: targetMode === 'friends',
+      botFallback: false,
     });
   }
 
@@ -635,9 +640,9 @@ function PracticeLudoGame({ onExit }) {
             if (generation.current === run && gameRef.current.phase === 'no-move') {
               advanceTurn(color);
             }
-          }, 650);
+          }, 220);
         }
-      }, 560);
+      }, 300);
     },
     [delay, name, runBoardCmd, updateGame]
   );
@@ -752,12 +757,18 @@ function PracticeLudoGame({ onExit }) {
   useEffect(() => {
     const local = game.mode === 'bots' || game.mode === 'pass';
     if (!local || game.stage !== 'playing' || !['roll','select'].includes(game.phase)) {
-      setLocalDeadline(null); return;
+      if(game.phase!=='rolling')botClock.current=null;
+      if(game.phase!=='rolling')setLocalDeadline(null); return;
     }
     const bot = game.mode === 'bots' && game.turnColor !== 'blue';
     const options = game.phase === 'select' ? legalPawns(game.pawns,game.turnColor,game.pendingRoll) : [];
-    const wait = ludoActionDelay(game.phase, bot, options.length === 1);
-    setLocalDeadline(Date.now()+wait);
+    let wait = ludoActionDelay(game.phase, bot, options.length === 1);
+    const now=Date.now();
+    if(bot){
+      if(game.phase==='roll'||!botClock.current)botClock.current=now+15000;
+      wait=Math.max(0,botClock.current-(game.phase==='roll'?13000:10000)-now);
+      setLocalDeadline(botClock.current);
+    }else{botClock.current=null;setLocalDeadline(now+15000);}
     const timer = setTimeout(() => {
       if (gameRef.current !== game && (gameRef.current.phase !== game.phase || gameRef.current.turnColor !== game.turnColor || gameRef.current.stage !== 'playing')) return;
       if (game.phase === 'roll') rollDice(game.turnColor);
@@ -803,7 +814,7 @@ function PracticeLudoGame({ onExit }) {
               ['online', 'Play Online', 'Players or computers'],
               ['bots', 'Bots', entryFee === 0 ? 'Normal → Hard (free)' : 'Computer rivals'],
               ['pass', 'Local Friends', 'Share one device'],
-              ['friends', 'Online Friends', entryFee ? 'Invite friends' : 'Friends or computers'],
+              ['friends', 'Online Friends', 'Create or join with a code'],
             ].map(([value, label, subtitle]) => (
               <button
                 className="ludo-option"
@@ -811,6 +822,8 @@ function PracticeLudoGame({ onExit }) {
                 aria-pressed={mode === value}
                 onClick={() => {
                   setMode(value);
+                  setRoomCode('');
+                  if(value==='friends')setEntryFee(0);
                   setError('');
                   setNotice('');
                 }}
@@ -844,12 +857,13 @@ function PracticeLudoGame({ onExit }) {
 
           {mode === 'friends' && (
             <label className="ludo-group-label" style={{ display: 'block' }}>
-              Room code (khali rakhein to naya room banega)
+              Invite code (leave empty to create a room)
               <input
                 value={roomCode}
-                maxLength={entryFee?24:12}
-                placeholder={entryFee?"24-character entry room code":"12-character free room code"}
-                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                maxLength={5}
+                inputMode="numeric"
+                placeholder="Enter 5-digit invite code"
+                onChange={(e) => setRoomCode(e.target.value.replace(/\D/g,'').slice(0,5))}
                 style={{
                   display: 'block',
                   width: '100%',
@@ -874,6 +888,7 @@ function PracticeLudoGame({ onExit }) {
                     key={n}
                     className="ludo-option"
                     aria-pressed={entryFee === n}
+                    disabled={mode==='friends' && n!==0}
                     onClick={() => setEntryFee(n)}
                   >
                     {n === 0 ? 'FREE' : `₹${n}`}
@@ -899,6 +914,7 @@ function PracticeLudoGame({ onExit }) {
 
 
 
+          {resumeRoom && <div className="ludo-payout"><strong>Existing online match</strong><p>Resume your previous match or leave it before starting another.</p><button className="ludo-option" onClick={()=>applyServerRoom(resumeRoom,mode)}>Resume match</button> <button className="ludo-option" disabled={liveBusy} onClick={async()=>{const result=await runBoardCmd('leave',{code:resumeRoom.code,revision:resumeRoom.revision});if(result){setResumeRoom(null);setRoomCode('');}}}>Leave match</button></div>}
           {error && <p className="ludo-lobby-error">{error}</p>}
 
           <button
@@ -906,6 +922,8 @@ function PracticeLudoGame({ onExit }) {
             type="button"
             disabled={
               starting ||
+              Boolean(resumeRoom) ||
+              (mode==='friends' && roomCode && !/^\d{5}$/.test(roomCode)) ||
               liveBusy ||
               (entryFee > 0 && feeConfig.rate == null) ||
               ((mode === 'online' || mode === 'friends') && !entryFee && !socketConnected)
@@ -918,10 +936,10 @@ function PracticeLudoGame({ onExit }) {
           >
             {mode === 'friends'
               ? roomCode.trim()
-                ? `Join Live Room (${roomCode.trim()})`
-                : 'Create Live Room'
+                ? `Join Friend Room (${roomCode.trim()})`
+                : 'Create Friend Room'
               : mode === 'online'
-                ? 'Play Live Online'
+                ? 'Find Players'
                 : `Play ${count}-Player Ludo`}
           </button>
 
@@ -950,7 +968,7 @@ function PracticeLudoGame({ onExit }) {
           {game.roomCode && (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8 }}>
               <span className="ludo-small">
-                Room Code: <strong>{game.roomCode}</strong>
+                Invite Code: <strong>{game.roomCode}</strong>
               </span>
               <button
                 type="button"
@@ -966,18 +984,20 @@ function PracticeLudoGame({ onExit }) {
               </button>
             </div>
           )}
+          <p>{game.players.map(p=>p.name).join(" · ")}</p>
           <p>
             {game.waitingCount} / {game.playerCount} players connected
           </p>
           <p className="ludo-small">
             {game.mode === 'friends'
-              ? 'Share this code. Empty seats fill with disclosed computer players after 15 seconds.'
-              : 'Live players ke connect hone ka intezar hai…'}
+              ? 'Send this 5-digit code to your friend. Ask them to select Online Friends, enter the code and tap Join Friend Room. The match starts when all seats are filled.'
+              : 'Looking for players. Empty seats may be filled by computer opponents after 15 seconds.'}
           </p>
           {notice && <p role="status">{notice}</p>}
           <button className="ludo-back-button" disabled={liveBusy} onClick={cancelLive}>
             Cancel
           </button>
+
           {error && <p className="ludo-lobby-error">{error}</p>}
         </div>
       </div>
