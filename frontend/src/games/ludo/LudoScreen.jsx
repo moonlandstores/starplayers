@@ -29,7 +29,7 @@ export default function LudoScreen({
     const id=setInterval(()=>setClock(Date.now()),250);
     return ()=>clearInterval(id);
   },[turnDeadline,winner]);
-  const seconds=turnDeadline && !winner ? Math.max(0, Math.min(15,Math.ceil((turnDeadline-clock)/1000))) : null;
+  const seconds=turnDeadline && !winner ? Math.max(0, Math.min(15,Math.ceil((turnDeadline-clock+999)/1000))) : null;
   const [networkRoll, setNetworkRoll] = useState(null);
   const rolling = rollingColor || networkRoll;
   const [faces, setFaces] = useState({});

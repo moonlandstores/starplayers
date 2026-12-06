@@ -118,6 +118,8 @@ function PracticeLudoGame({ onExit }) {
   const startGuard = useRef(false);
   const name = firstPlayerName(storedUser.name);
   const [localDeadline, setLocalDeadline] = useState(null);
+  const [showExitPrompt, setShowExitPrompt] = useState(false);
+  const localTurnRef = useRef({ turnColor: null, phase: null, deadline: null });
   const botClock = useRef(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -450,9 +452,8 @@ function PracticeLudoGame({ onExit }) {
     [applyServerRoom, mode]
   );
 
-  const exitGame = useCallback(async () => {
+  const performExit = useCallback(async () => {
     const g = gameRef.current;
-    if (g.stage === 'playing' && !window.confirm('Exit match? Leaving may result in a loss. OK = Exit, Cancel = Continue.')) return;
     if ((g.mode === 'online' || g.mode === 'friends') && g.roomCode && g.stage !== 'lobby') {
       try {
         await socketCommand(socketRef.current, 'ludo', 'leave', {
@@ -460,17 +461,26 @@ function PracticeLudoGame({ onExit }) {
           revision: g.revision,
         });
       } catch {
-        setError('Could not leave the match. Please reconnect and try again.');
-        return;
+        /* Safe exit even if already closed */
       }
     }
     clearActions();
     cleanupSocket();
+    setShowExitPrompt(false);
     setError('');
     setNotice('');
     updateGame((prev) => ({ ...initialGame, wallet: prev.wallet, roomCode }));
     if (typeof onExit === 'function') onExit();
   }, [clearActions, cleanupSocket, onExit, roomCode, updateGame]);
+
+  const exitGame = useCallback(() => {
+    const g = gameRef.current;
+    if (g.stage === 'playing' || g.stage === 'finished') {
+      setShowExitPrompt(true);
+      return;
+    }
+    performExit();
+  }, [performExit]);
 
   const cancelLive = useCallback(async () => {
     const g = gameRef.current;
@@ -757,30 +767,40 @@ function PracticeLudoGame({ onExit }) {
   useEffect(() => {
     const local = game.mode === 'bots' || game.mode === 'pass';
     if (!local || game.stage !== 'playing' || !['roll','select'].includes(game.phase)) {
-      if(game.phase!=='rolling')botClock.current=null;
-      if(game.phase!=='rolling')setLocalDeadline(null); return;
+      if (game.phase !== 'rolling') botClock.current = null;
+      if (game.phase !== 'rolling') localTurnRef.current = { turnColor: null, phase: null, deadline: null };
+      if (game.phase !== 'rolling') setLocalDeadline(null);
+      return;
     }
     const bot = game.mode === 'bots' && game.turnColor !== 'blue';
-    const options = game.phase === 'select' ? legalPawns(game.pawns,game.turnColor,game.pendingRoll) : [];
+    const options = game.phase === 'select' ? legalPawns(game.pawns, game.turnColor, game.pendingRoll) : [];
     let wait = ludoActionDelay(game.phase, bot, options.length === 1);
-    const now=Date.now();
-    if(bot){
-      if(game.phase==='roll'||!botClock.current)botClock.current=now+15000;
-      wait=Math.max(0,botClock.current-(game.phase==='roll'?13000:10000)-now);
+    const now = Date.now();
+    const prev = localTurnRef.current;
+    const newTurn = game.phase === 'roll' && (prev.phase !== 'roll' || prev.turnColor !== game.turnColor || !prev.deadline);
+    if (bot) {
+      if (newTurn || !botClock.current) botClock.current = now + 15000;
+      localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline: botClock.current };
+      wait = Math.max(0, botClock.current - (game.phase === 'roll' ? 13000 : 10000) - now);
       setLocalDeadline(botClock.current);
-    }else{botClock.current=null;setLocalDeadline(now+15000);}
+    } else {
+      botClock.current = null;
+      const deadline = now + 15000;
+      localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline };
+      setLocalDeadline(deadline);
+    }
     const timer = setTimeout(() => {
       if (gameRef.current !== game && (gameRef.current.phase !== game.phase || gameRef.current.turnColor !== game.turnColor || gameRef.current.stage !== 'playing')) return;
       if (game.phase === 'roll') rollDice(game.turnColor);
       else {
         const pick = options.length === 1 ? options[0] : bot && game.entryFee === 0
-          ? chooseProgressiveBotPawn(game.pawns,game.turnColor,game.pendingRoll,game.completedMoves || 0)
-          : chooseBotPawn(game.pawns,game.turnColor,game.pendingRoll);
+          ? chooseProgressiveBotPawn(game.pawns, game.turnColor, game.pendingRoll, game.completedMoves || 0)
+          : chooseBotPawn(game.pawns, game.turnColor, game.pendingRoll);
         if (pick) movePawn(pick);
       }
-    },wait);
+    }, wait);
     return () => clearTimeout(timer);
-  }, [game.stage,game.mode,game.turnColor,game.phase,game.pendingRoll,game.pawns,game.entryFee,game.completedMoves,rollDice,movePawn]);
+  }, [game.stage, game.mode, game.turnColor, game.phase, game.pendingRoll, game.pawns, game.entryFee, game.completedMoves, rollDice, movePawn]);
 
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
 
@@ -1061,6 +1081,19 @@ function PracticeLudoGame({ onExit }) {
                 : 'vs Bots'
         }
       />
+      {showExitPrompt && (
+        <div className="ludo-end-modal ludo-exit-modal" role="dialog" aria-modal="true" aria-label="Exit match confirmation">
+          <div className="ludo-end-card ludo-exit-card">
+            <h2>Exit Match?</h2>
+            <p className="ludo-end-sub">Are you sure you want to leave this match?</p>
+            <p className="ludo-end-sub">Leaving now may result in a loss.</p>
+            <div className="ludo-exit-actions">
+              <button type="button" className="ludo-play-button ludo-play-secondary" onClick={() => setShowExitPrompt(false)}>No, Continue</button>
+              <button type="button" className="ludo-play-button" onClick={performExit}>Yes, Exit</button>
+            </div>
+          </div>
+        </div>
+      )}
       {game.stage === 'finished' && (
         <div className="ludo-end-modal" role="dialog" aria-modal="true" aria-label="Match result">
           {game.winnerColor &&
