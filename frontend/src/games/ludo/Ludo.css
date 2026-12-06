@@ -156,7 +156,9 @@ button { font: inherit; }
 }
 
 .ludo-dice-button img.dice-rolling {
-  animation: ludo-dice-shake 0.16s linear infinite;
+  animation: ludo-dice-flight 300ms linear both;
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
 
 .ludo-board-wrap {
@@ -324,10 +326,13 @@ button { font: inherit; }
   100% { transform: translateY(0) scale(1); }
 }
 
-@keyframes ludo-dice-shake {
-  0% { transform: rotate(-14deg) scale(1); }
-  50% { transform: rotate(15deg) scale(1.08); }
-  100% { transform: rotate(-14deg) scale(1); }
+@keyframes ludo-dice-flight {
+  0%   { transform: translateY(0) rotate(0deg) scale(1); }
+  20%  { transform: translateY(-42%) rotate(65deg) scale(1.08); }
+  48%  { transform: translateY(-76%) rotate(170deg) scale(1.16); }
+  72%  { transform: translateY(-36%) rotate(285deg) scale(1.08); }
+  88%  { transform: translateY(0) rotate(360deg) scale(1.08,.92); }
+  100% { transform: translateY(0) rotate(360deg) scale(1); }
 }
 
 /* Selection / lobby */
@@ -582,3 +587,6 @@ button { font: inherit; }
 .ludo-play-secondary{background:linear-gradient(180deg,#23344f,#17253a);border:1px solid rgba(197,217,255,.28);color:#fff}
 @media (min-width:520px){.ludo-exit-actions{grid-template-columns:1fr 1fr}}
 @keyframes ludo-exit-pop{0%{transform:translateY(18px) scale(.92);opacity:0}65%{transform:translateY(-3px) scale(1.02);opacity:1}100%{transform:translateY(0) scale(1);opacity:1}}
+
+.ludo-player-panel:has(.dice-rolling), .ludo-panel-holder:has(.dice-rolling) { z-index: 30; }
+.ludo-dice-button:has(.dice-rolling) { overflow: visible; }
