@@ -112,7 +112,7 @@ function PracticeLudoGame({ onExit }) {
   const feeConfig = usePracticeFee('ludo', count);
   const [starting, setStarting] = useState(false);
   const startGuard = useRef(false);
-  const [name, setName] = useState(storedUser.username || 'Player');
+  const name = String(storedUser.name || '').trim() || 'Player';
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [liveBusy, setLiveBusy] = useState(false);
@@ -822,8 +822,8 @@ function PracticeLudoGame({ onExit }) {
               Your display name
               <input
                 value={name}
-                maxLength={20}
-                onChange={(e) => setName(e.target.value)}
+                readOnly
+                autoComplete="off"
                 style={{
                   display: 'block',
                   width: '100%',

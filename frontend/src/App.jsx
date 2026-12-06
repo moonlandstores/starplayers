@@ -48,6 +48,10 @@ function Opening() {
 
 const LUDO_PRELOAD_IMAGES = [
   '/images/LudoImages/board.jpg',
+  '/images/LudoImages/token-red.webp',
+  '/images/LudoImages/token-green.webp',
+  '/images/LudoImages/token-blue.webp',
+  '/images/LudoImages/token-yellow.webp',
   '/images/LudoImages/panel-red.png',
   '/images/LudoImages/panel-green.png',
   '/images/LudoImages/panel-blue.png',

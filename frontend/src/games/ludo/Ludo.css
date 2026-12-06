@@ -249,25 +249,15 @@ button { font: inherit; }
 
 /* The button is the stationary hit target. Only the token and halo animate. */
 .ludo-pin-art {
-  position: relative;
+  display: block;
   width: 49%;
-  height: 55%;
-  margin-bottom: 8%;
+  height: 65%;
+  margin-bottom: 5%;
+  object-fit: contain;
+  object-position: center bottom;
   pointer-events: none;
-  transform-origin: 50% 90%;
-  background: radial-gradient(ellipse 39% 16% at 50% 83%, var(--pin-color) 60%, #223045 96%, transparent);
-}
-.ludo-pin-art::before {
-  content: '';
-  position: absolute;
-  width: 66%;
-  aspect-ratio: 1;
-  top: 7%;
-  left: 17%;
-  transform: rotate(-45deg);
-  border-radius: 55% 55% 55% 15%;
-  border: 1px solid #263448;
-  background: radial-gradient(circle at 45% 40%, white, var(--pin-color) 24%, var(--pin-color) 43%, white 53%, #e9edf1 70%);
+  user-select: none;
+  transform-origin: 50% 85%;
 }
 .ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) linear both; }
 .ludo-pin.is-movable .ludo-pin-art { animation: ludo-ready-bounce .72s ease-in-out infinite; }

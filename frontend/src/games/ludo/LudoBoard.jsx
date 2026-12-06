@@ -62,10 +62,13 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMov
       }}
     >
       {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
-      <span
+      <img
         key={isMoving ? pawn.pos : 'rest'}
+        src={`${IMG}/token-${pawn.color}.webp`}
         className="ludo-pin-art"
+        alt=""
         aria-hidden="true"
+        draggable={false}
       />
     </button>
   );
