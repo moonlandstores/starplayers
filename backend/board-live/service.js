@@ -5,7 +5,7 @@ const fail=(status,message)=>Object.assign(Error(message),{status});
 async function makeService(){const engines={ludo:await require('./ludo-rules')(),snake:await require('./snake-rules')()};const rooms=new Map(),members=new Map(),presence=new Map(),invites=new Map();
  const active=id=>{const r=rooms.get(members.get(id));return r&&r.stage!=='cancelled'?r:null;};
  const newCode=()=>{for(let i=0;i<100;i++){const c=String(crypto.randomInt(10000,100000));if(!rooms.has(c))return c;}throw fail(503,"Please try again");};
- const touch=(r,patch)=>{const now=Date.now(),merged={...r,...patch};const animationPending=merged.gameType==='snake'&&(merged.pendingSnakeSteps?.length||merged.landingPending);const settleDelay=merged.game?.moveEffect?700:100;const moveSteps=merged.gameType==='ludo'&&r.pawns&&merged.pawns!==r.pawns?Math.max(0,...merged.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos)))):0;const moveDelay=moveSteps?Math.max(300,moveSteps*180+120):800;const ludoWait=merged.gameType==='ludo'&&merged.stage==='playing'?(moveSteps?moveDelay:0)+engines.ludo.delay(merged):null;const bot=merged.gameType==='ludo'&&merged.stage==='playing'&&engines.ludo.turn(merged)?.computer;
+ const touch=(r,patch)=>{const now=Date.now(),merged={...r,...patch};const animationPending=merged.gameType==='snake'&&(merged.pendingSnakeSteps?.length||merged.landingPending);const settleDelay=merged.game?.moveEffect?700:100;const moveSteps=merged.gameType==='ludo'&&r.pawns&&merged.pawns!==r.pawns?Math.max(0,...merged.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos)))):0;const moveDelay=moveSteps?Math.max(300,moveSteps*260+120):800;const ludoWait=merged.gameType==='ludo'&&merged.stage==='playing'?(moveSteps?moveDelay:0)+engines.ludo.delay(merged):null;const bot=merged.gameType==='ludo'&&merged.stage==='playing'&&engines.ludo.turn(merged)?.computer;
  const botDeadline=bot?(merged.phase==='select'&&r.phase==='roll'&&r.turn===merged.turn&&r.turnDeadline?r.turnDeadline:now+(moveSteps?moveDelay:0)+15000):null;
  const n={...merged,revision:r.revision+1,updatedAt:now,nextAt:now+(ludoWait??(animationPending?(merged.landingPending?settleDelay:120):moveDelay)),turnDeadline:now+(ludoWait??(merged.gameType==='ludo'?15000:30000))};if(merged.gameType==='ludo'&&merged.stage==='playing'&&engines.ludo.turn(merged)?.departed){n.turnDeadline=now+(moveSteps?moveDelay:0)+(merged.phase==='select'?500:15000);n.nextAt=n.turnDeadline;}else if(bot){n.turnDeadline=botDeadline;n.nextAt=Math.max(now,botDeadline-(merged.phase==='roll'?13000:10000));}rooms.set(r.code,n);return n;};
  const join=(r,u)=>{const p={id:u.id,name:String(u.name||'Player').trim().split(r.gameType==='ludo'?/\s+/:/\0/)[0].slice(0,20)||'Player',computer:false,color:engines[r.gameType].colors(r.count).find(c=>!r.players.some(x=>x.color===c)),diceValue:1};members.set(u.id,r.code);return touch(r,ready({...r,players:[...r.players,p]},engines[r.gameType]));};
@@ -121,7 +121,7 @@ async function makeCashService(store, {playOnly=false, local=false}={}) {
     const scheduled=schedule(n,r);
     if(r.gameType==='ludo'&&r.pawns&&n.pawns!==r.pawns){
       const steps=Math.max(0,...n.pawns.map(p=>Math.max(0,p.pos-(r.pawns.find(x=>x.id===p.id)?.pos??p.pos))));
-      if(steps){const delay=Math.max(300,steps*180+120);scheduled.dueAt+=delay;scheduled.turnDeadline+=delay;}
+      if(steps){const delay=Math.max(300,steps*260+120);scheduled.dueAt+=delay;scheduled.turnDeadline+=delay;}
     }
     return scheduled;
   }
