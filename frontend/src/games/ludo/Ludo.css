@@ -567,3 +567,8 @@ button { font: inherit; }
 
 /* Keep the original dice and player icon unobstructed. The status line remains visible. */
 .ludo-player-panel .ludo-dice-cue { display: none; }
+
+.ludo-header-row{flex-wrap:wrap;gap:4px}
+.ludo-timer{font-variant-numeric:tabular-nums;min-width:48px;text-align:center}
+.ludo-timer.urgent{background:#742b32;border-color:#ff9191;color:#fff}
+.ludo-match-info{width:var(--board);font-size:clamp(10px,2vw,12px);text-align:center;color:#e2e9f5;line-height:1.35;padding:2px 5px}

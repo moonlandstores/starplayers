@@ -411,6 +411,10 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
           .map((p) => p.name)
           .join(', ');
 
+  if(game==='ludo' && !done) return <LudoScreen animateMoves players={ludoPlayers} pawns={r.pawns} turn={r.turn}
+    canRoll={myTurn&&r.phase==='roll'} canRollColor={r.meColor} onRoll={()=>action('roll')}
+    onPawnClick={p=>action('move',{pawnId:p.id})} movableIds={movableIds} winner={r.winner}
+    onExit={leave} modeLabel={r.mode==='friends'?'Online Friends':'Live Online'} turnDeadline={r.turnDeadline} status={r.status}/>;
   return (
     <div className="bl-match">
       <section className="bl-card bl-match-head">
@@ -628,6 +632,14 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     {onPractice&&<button onClick={onPractice}>Play practice</button>} <button onClick={onBack}>Back</button></section>;
   if(r.gameType!==game)return <section className="bl-card"><p>Resume your active {r.gameType==='snake'?'Saanp-Sidhi':'Ludo'} match from the lobby.</p><button onClick={onBack}>Lobby</button></section>;
   const winner=r.players.find(p=>p.color===r.settlement?.winnerColor);
+  if(game==='ludo'&&r.stage==='playing') return <LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
+      canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
+      movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
+      onExit={onBack} winner={r.winner} animateMoves turnDeadline={r.dueAt}
+      modeLabel={({pass:'Local Friends',friends:'Online Friends',online:'Live Online',bots:'vs Bots'})[r.mode]||'Ludo'}
+      balance={balance==null?null:balance/100} winAmount={(r.stakePaise*r.count-Math.floor(r.stakePaise*r.count*r.feePercent/100))/100}
+      matchInfo={'Entry '+rupees(r.stakePaise)+' · Fee '+r.feePercent+'%'+(error?' · '+error:!ready?' · Reconnecting…':'')}
+      status={r.status}/>;
   return <div className="bl-match"><section className="bl-card">{info}
     <p>Entry {rupees(r.stakePaise)} · Fee {r.feePercent}%</p>
     <p>{r.players.map(p=>p.name+(p.computer?' (computer)':p.color===me?' (you)':'')).join(' · ')}</p>

@@ -10,7 +10,7 @@ export default function LudoScreen({
   players = [], pawns = [], turn = 'blue', rollingColor = null,
   canRoll = false, canRollColor = null, onRoll, onPawnClick, movableIds = [],
   movingPawnId = null, winner = null, onExit, winAmount = null, balance = null,
-  animateMoves = false, status = '', modeLabel = 'Practice',
+  animateMoves = false, status = '', modeLabel = 'Practice', turnDeadline = null, matchInfo = '',
 }) {
   const started = useRef(false);
   useEffect(() => {
@@ -20,7 +20,16 @@ export default function LudoScreen({
     }
   }, [winner]);
   const byColor = Object.fromEntries(players.map(p => [p.color, p]));
-  const names = Object.fromEntries(players.map(p => [p.color, p.name]));
+  const names = Object.fromEntries(players.map(p => [p.color, String(p.name || 'Player').replace(/\s*\(CPU\)$/, '')]));
+  const bots = players.filter(p=>p.computer || /\(CPU\)$/.test(p.name || '')).map(p=>names[p.color]);
+  const [clock,setClock] = useState(Date.now());
+  useEffect(()=>{
+    setClock(Date.now());
+    if (!turnDeadline || winner) return;
+    const id=setInterval(()=>setClock(Date.now()),250);
+    return ()=>clearInterval(id);
+  },[turnDeadline,winner]);
+  const seconds=turnDeadline && !winner ? Math.max(0, Math.min(15,Math.ceil((turnDeadline-clock)/1000))) : null;
   const [networkRoll, setNetworkRoll] = useState(null);
   const rolling = rollingColor || networkRoll;
   const [faces, setFaces] = useState({});
@@ -88,7 +97,7 @@ export default function LudoScreen({
           canRoll && canRollColor === color ? 'Roll' : ''
         ) : ''}
         active={turn === color && !winner}
-        canRoll={!frame && turn === color && canRoll && canRollColor === color && !winner}
+        canRoll={!frame && !movingPawnId && !rolling && turn === color && canRoll && canRollColor === color && !winner}
         onRoll={()=>{ludoSound.unlock();onRoll?.(color);}}
       />
     </div>
@@ -100,6 +109,7 @@ export default function LudoScreen({
         <div className="ludo-header-row">
           <button className="ludo-exit" type="button" onClick={onExit}>← Exit</button>
           <span className="ludo-header-pill">{modeLabel}</span>
+          {seconds != null && <span className={'ludo-header-pill ludo-timer'+(seconds<=5?' urgent':'')} aria-label="Turn time remaining">⏱ {seconds}s</span>}
           {winAmount != null && <span className="ludo-header-pill">🏆 ₹{winAmount}</span>}
           {balance != null && <span className="ludo-header-pill">₹{balance}</span>}
         </div>
@@ -112,6 +122,8 @@ export default function LudoScreen({
         </div>
         <div className="ludo-panel-row bottom-row">{COLORS.slice(2).map(renderPanel)}</div>
         <div className="ludo-status" role="status" aria-live="polite">{status}</div>
+        {bots.length>0 && <div className="ludo-match-info">Computer opponents: {bots.join(', ')}</div>}
+        {matchInfo && <div className="ludo-match-info">{matchInfo}</div>}
       </div>
     </main>
   );

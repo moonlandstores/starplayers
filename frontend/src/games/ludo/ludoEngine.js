@@ -90,6 +90,36 @@ export function chooseBotPawn(pawns, color, dice, random = Math.random) {
 }
 
 /** Unbiased integer 1..6 from a secure browser source when available. */
+export function firstPlayerName(name) {
+  return String(name || '').trim().split(/\s+/)[0].slice(0,20) || 'Player';
+}
+
+// Hard practice AI: evaluate capture, safety, escape and future enemy reach.
+// Never changes dice, probabilities, or legal moves.
+export function chooseHardBotPawn(pawns, color, dice) {
+  function danger(board, pawn) {
+    const g = getGlobalPos(pawn.color, pawn.pos);
+    if (g == null || SAFE_SQUARES.includes(g)) return 0;
+    return board.filter(x => x.color !== color && x.pos >= 0 && x.pos < 51)
+      .reduce((risk,x) => {
+        const distance = (g - getGlobalPos(x.color,x.pos) + 52) % 52;
+        return risk + (distance >= 1 && distance <= 6 && x.pos + distance <= 50 ? 1 : 0);
+      },0);
+  }
+  return legalPawns(pawns,color,dice).map(p => {
+    const m = projectedMove(pawns,p.id,dice);
+    const next = completeMove(pawns,m);
+    const moved = next.find(x=>x.id===p.id);
+    const captured = pawns.filter(x=>m.capturedIds.includes(x.id));
+    const score = captured.reduce((s,x)=>s+85+Math.max(0,x.pos)*1.6,0)
+      + (m.reachedHome ? 105 : 0) + (m.onHomeStretch ? 22 : 0)
+      + (p.pos === -1 ? 25 : dice*2) + (m.safe ? 18 : 0)
+      + danger(pawns,p)*18 - danger(next,moved)*(25+Math.max(0,m.to)*0.65)
+      + Math.max(0,m.to)*0.18;
+    return {p,score};
+  }).sort((a,b)=>b.score-a.score || a.p.index-b.p.index)[0]?.p || null;
+}
+
 export function fairRoll() {
   if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
     const pool = new Uint32Array(1);

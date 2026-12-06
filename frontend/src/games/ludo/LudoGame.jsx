@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
 import { lobbyStatus, socketCommand } from '../shared/playOnline.js';
-import { computerName, seatLabel } from '../shared/playWithBots.js';
 import { HOP_MS, ludoSound } from './ludoSound';
 import {
   COLORS_BY_COUNT,
@@ -14,6 +13,8 @@ import {
   nextColor,
   isWinner,
   chooseBotPawn,
+  chooseHardBotPawn,
+  firstPlayerName,
   demoPayout,
   fairRoll,
   getGlobalPos,
@@ -82,9 +83,9 @@ function displayName(color, mode, playerName, colors = COLORS_BY_COUNT[4]) {
   if (mode === 'bots') {
     return color === 'blue'
       ? playerName || 'You'
-      : computerName(colors.filter(c => c !== 'blue').indexOf(color) + 2);
+      : `Player ${colors.filter(c => c !== 'blue').indexOf(color) + 2}`;
   }
-  return `Player ${color[0].toUpperCase() + color.slice(1)}`;
+  return mode === 'pass' && color === colors[0] ? playerName : `Player ${colors.indexOf(color) + 1}`;
 }
 
 function safeSound(key) {
@@ -112,7 +113,8 @@ function PracticeLudoGame({ onExit }) {
   const feeConfig = usePracticeFee('ludo', count);
   const [starting, setStarting] = useState(false);
   const startGuard = useRef(false);
-  const name = String(storedUser.name || '').trim() || 'Player';
+  const name = firstPlayerName(storedUser.name);
+  const [localDeadline, setLocalDeadline] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [liveBusy, setLiveBusy] = useState(false);
@@ -195,7 +197,7 @@ function PracticeLudoGame({ onExit }) {
       const players = Array.isArray(room.players)
         ? room.players.map((p) => ({
             ...p,
-            name: seatLabel(p) || p.name || displayName(p.color, activeMode, name),
+            name: p.computer ? String(p.name || 'Player').replace(/\s*\(CPU\)$/, '') : firstPlayerName(p.name),
           }))
         : prev.players;
 
@@ -240,6 +242,7 @@ function PracticeLudoGame({ onExit }) {
         stage: nextStage,
         roomCode: room.code || g.roomCode,
         revision: room.revision ?? g.revision,
+        turnDeadline: room.turnDeadline ?? null,
         playerCount: room.count ?? room.playerCount ?? g.playerCount,
         colors: room.colors ?? players.map((p) => p.color),
         players,
@@ -524,8 +527,9 @@ function PracticeLudoGame({ onExit }) {
       id: color,
       name:
         mode === 'bots' && color !== 'blue'
-          ? computerName(colors.filter((c) => c !== 'blue').indexOf(color) + 2)
-          : displayName(color, mode, name),
+          ? `Player ${colors.filter((c) => c !== 'blue').indexOf(color) + 2}`
+          : displayName(color, mode, name, colors),
+      computer: mode === 'bots' && color !== 'blue',
       diceValue: 1,
     }));
 
@@ -562,6 +566,7 @@ function PracticeLudoGame({ onExit }) {
       mode: targetMode === 'friends' ? 'friends' : 'online',
       count,
       name: cleanName,
+      botFallback: targetMode === 'friends',
     });
   }
 
@@ -741,27 +746,26 @@ function PracticeLudoGame({ onExit }) {
   );
 
   useEffect(() => {
-    if (game.stage !== 'playing' || game.mode !== 'bots' || game.turnColor === 'blue') return;
-    if (game.phase === 'roll') {
-      const t = setTimeout(() => rollDice(game.turnColor), 600 + Math.floor(Math.random() * 550));
-      return () => clearTimeout(t);
+    const local = game.mode === 'bots' || game.mode === 'pass';
+    if (!local || game.stage !== 'playing' || !['roll','select'].includes(game.phase)) {
+      setLocalDeadline(null); return;
     }
-    if (game.phase === 'select') {
-      const selected = chooseBotPawn(game.pawns, game.turnColor, game.pendingRoll);
-      if (!selected) return;
-      const t = setTimeout(() => movePawn(selected), 500 + Math.floor(Math.random() * 420));
-      return () => clearTimeout(t);
-    }
-  }, [
-    game.stage,
-    game.mode,
-    game.turnColor,
-    game.phase,
-    game.pawns,
-    game.pendingRoll,
-    rollDice,
-    movePawn,
-  ]);
+    const bot = game.mode === 'bots' && game.turnColor !== 'blue';
+    const options = game.phase === 'select' ? legalPawns(game.pawns,game.turnColor,game.pendingRoll) : [];
+    const wait = bot || options.length === 1 ? 750 : 15000;
+    setLocalDeadline(Date.now()+15000);
+    const timer = setTimeout(() => {
+      if (gameRef.current !== game && (gameRef.current.phase !== game.phase || gameRef.current.turnColor !== game.turnColor || gameRef.current.stage !== 'playing')) return;
+      if (game.phase === 'roll') rollDice(game.turnColor);
+      else {
+        const pick = options.length === 1 ? options[0] : bot && game.entryFee === 0
+          ? chooseHardBotPawn(game.pawns,game.turnColor,game.pendingRoll)
+          : chooseBotPawn(game.pawns,game.turnColor,game.pendingRoll);
+        if (pick) movePawn(pick);
+      }
+    },wait);
+    return () => clearTimeout(timer);
+  }, [game.stage,game.mode,game.turnColor,game.phase,game.pendingRoll,game.pawns,game.entryFee,rollDice,movePawn]);
 
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
 
@@ -797,7 +801,7 @@ function PracticeLudoGame({ onExit }) {
           <div className="ludo-mode-options">
             {[
               ['online', 'Play Online', 'Live Socket.IO match · CPU fallback'],
-              ['bots', 'Bots', 'Computer rivals'],
+              ['bots', 'Bots', entryFee === 0 ? 'Hard AI · Free practice' : 'Computer rivals'],
               ['pass', 'Local Friends', 'Share one device'],
               ['friends', 'Online Friends', 'Live private room via Socket.IO'],
             ].map(([value, label, subtitle]) => (
@@ -817,7 +821,7 @@ function PracticeLudoGame({ onExit }) {
             ))}
           </div>
 
-          {(mode === 'online' || mode === 'friends') && (
+          {(
             <label className="ludo-group-label" style={{ display: 'block' }}>
               Your display name
               <input
@@ -898,7 +902,7 @@ function PracticeLudoGame({ onExit }) {
               {mode === 'online'
                 ? 'Socket.IO se live matchmaking start hoga; khali seats par 15s baad CPU fill ho sakte hain.'
                 : mode === 'friends'
-                  ? 'Room code share karein ya daalein—dono players Socket.IO se live room mein khelenge.'
+                  ? entryFee ? 'Private entry room: invite friends. No automatic bot replacement.' : 'Free room: invite friends. Empty seats fill with computer players after 15 seconds.'
                   : 'Share one phone. Each player taps the dice on their turn.'}
             </div>
           )}
@@ -975,7 +979,7 @@ function PracticeLudoGame({ onExit }) {
           </p>
           <p className="ludo-small">
             {game.mode === 'friends'
-              ? 'Ye room code apne friend ko bhejein taaki woh Socket.IO se live join kar sake.'
+              ? 'Share this code. Empty seats fill with disclosed computer players after 15 seconds.'
               : 'Live players ke connect hone ka intezar hai…'}
           </p>
           {notice && <p role="status">{notice}</p>}
@@ -997,13 +1001,13 @@ function PracticeLudoGame({ onExit }) {
   const canRoll =
     game.stage === 'playing' &&
     game.phase === 'roll' &&
-    !liveBusy &&
+    !liveBusy && !game.movingPawnId && !game.rollingColor &&
     (!isLive || !game.meColor || game.meColor === game.turnColor) &&
     manualTurnColor === game.turnColor;
   const movableIds =
     game.stage === 'playing' &&
     game.phase === 'select' &&
-    !liveBusy &&
+    !liveBusy && !game.movingPawnId && !game.rollingColor &&
     (!isLive || !game.meColor || game.meColor === game.turnColor) &&
     game.turnColor === manualTurnColor
       ? legalPawns(game.pawns, game.turnColor, game.pendingRoll).map((p) => p.id)
@@ -1018,6 +1022,7 @@ function PracticeLudoGame({ onExit }) {
     <>
       <LudoScreen
         players={game.players}
+        turnDeadline={isLive ? game.turnDeadline : localDeadline}
         pawns={game.pawns}
         turn={game.turnColor}
         rollingColor={game.rollingColor}

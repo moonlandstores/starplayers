@@ -1,0 +1,10 @@
+StarPlayers Ludo V3 — cumulative patch (includes V2 artwork)
+
+Merge frontend/ and backend/ into the original project, replacing matching files. Do not replace the entire project directories. Deploy both frontend and backend together. No database migration required.
+
+- Registered first name on local and new live Ludo seats; bot seat names Player 2, 3, 4 with separate computer-opponent disclosure.
+- Shared active Ludo screen for free and entry-based games, 2/3/4 players; V2 artwork retained.
+- 15 seconds per roll/selection phase. Timeout rolls or selects a legal move. Single legal pawn auto-moves after a short delay; multiple legal pawns remain selectable.
+- Free private rooms created with fallback enabled fill vacant seats after 15 seconds; existing private rooms without this flag retain old behavior. Entry-funded private rooms retain refund/consent behavior, not automatic bot replacement.
+- Stronger strategy for FREE bots only, with unbiased dice. Entry-funded bot difficulty unchanged. No changes to fee, payout or wallet code.
+- 22 targeted/existing Node tests passed; JSX parsed and backend syntax checked. Production build blocked by Mac-only installed dependencies (missing Linux Rollup); live browser test not performed.
