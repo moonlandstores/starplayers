@@ -247,36 +247,42 @@ button { font: inherit; }
   cursor: pointer;
 }
 
-/* The button is the stationary hit target. Only the token and halo animate. */
+/* Reference proportions: about one track square wide, 1.6 squares tall.
+   The larger transparent button remains available for touch selection. */
 .ludo-pin-art {
   display: block;
-  width: 49%;
-  height: 65%;
-  margin-bottom: 5%;
-  object-fit: contain;
-  object-position: center bottom;
+  position: relative;
+  z-index: 1;
+  width: 48%;
+  height: 76%;
+  margin-bottom: 2.3%;
+  object-fit: fill;
   pointer-events: none;
   user-select: none;
   transform-origin: 50% 85%;
+  filter: drop-shadow(1px 1px 1px #0008);
 }
 .ludo-pin.is-moving .ludo-pin-art { animation: ludo-square-hop var(--ludo-hop) linear both; }
-.ludo-pin.is-movable .ludo-pin-art { animation: ludo-ready-bounce .72s ease-in-out infinite; }
+/* Keep the selection indicator at the base, behind the pin artwork. */
 .ludo-movable-ring {
   display: block;
   position: absolute;
+  z-index: 0;
   pointer-events: none;
-  left: 50%; bottom: 6%;
-  width: 56%; height: 44%;
+  left: 50%; bottom: 0;
+  width: 52%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  border: 2px solid #fff;
-  box-shadow: 0 0 0 2px #a86000, 0 0 8px 3px #ffdf34;
-  animation: ludo-choice-pulse .72s ease-in-out infinite alternate;
+  background: repeating-conic-gradient(#111 0deg 45deg, #fff 45deg 90deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 76%, #000 78%, #000 98%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 76%, #000 78%, #000 98%, transparent 100%);
+  animation: ludo-choice-spin 1s linear infinite;
 }
-@keyframes ludo-choice-pulse {
-  from { transform: translateX(-50%) scale(.82); }
-  to { transform: translateX(-50%) scale(1.06); }
+@keyframes ludo-choice-spin {
+  from { transform: translateX(-50%) rotate(0deg); }
+  to { transform: translateX(-50%) rotate(360deg); }
 }
-.ludo-pin.stacked .ludo-movable-ring { width: 90%; height: 75%; bottom: 12%; border-width: 1px; }
+.ludo-pin.stacked .ludo-movable-ring { width: 88%; max-width: 100%; bottom: 0; }
 .ludo-dice-cue {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   z-index: 5; pointer-events: none; background: #19263b; border: 1px solid #ffd249;
@@ -301,7 +307,7 @@ button { font: inherit; }
 
 @keyframes ludo-house-only-blink {
   0%, 100% { opacity: 0; }
-  50% { opacity: 0.52; }
+  50% { opacity: 0.18; }
 }
 
 @keyframes ludo-ready-bounce {
@@ -539,7 +545,7 @@ button { font: inherit; }
 @keyframes ludo-point { to { transform: translateX(70%); } }
 @media (prefers-reduced-motion: reduce) {
   .ludo-turn-arrow { animation: none; }
-  .ludo-turn-base { opacity: .3; }
+  .ludo-turn-base { opacity: .12; }
 }
 
 .ludo-image-board .ludo-pin.stacked {
@@ -558,3 +564,6 @@ button { font: inherit; }
 .ludo-pin.stacked.is-movable .ludo-pin-art {
   animation: none;
 }
+
+/* Keep the original dice and player icon unobstructed. The status line remains visible. */
+.ludo-player-panel .ludo-dice-cue { display: none; }
