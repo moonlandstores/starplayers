@@ -1,8 +1,14 @@
+import useLocalTurn from './Shared/useLocalTurn.js';
+import LudoLobby from './LudoLobby';
+import PlayOnline, {startPublicMatch} from './PlayOnline/PlayOnline';
+import OnlineFriends, {startFriendMatch} from './OnlineFriends/OnlineFriends';
+import {botSeat} from './Bots/BotLogic.js';
+import {localSeat} from './LocalFriends/LocalLogic.js';
+import useLiveConnection from './Shared/useLiveConnection.js';
 import { BoardGameEntry, CashBoard } from '../shared/BoardLive.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
 import LudoScreen from './LudoScreen';
-import { lobbyStatus, socketCommand } from '../shared/playOnline.js';
+import { socketCommand } from '../shared/playOnline.js';
 import { HOP_MS, ludoSound } from './ludoSound';
 import {
   COLORS_BY_COUNT,
@@ -12,9 +18,6 @@ import {
   completeMove,
   nextColor,
   isWinner,
-  chooseBotPawn,
-  chooseProgressiveBotPawn,
-  ludoActionDelay,
   firstPlayerName,
   demoPayout,
   fairRoll,
@@ -306,103 +309,7 @@ function PracticeLudoGame({ onExit }) {
     [name, updateGame]
   );
 
-  // Connect Socket.IO once for live online & friends modes
-  useEffect(() => {
-    if (mode !== 'online' && mode !== 'friends') {
-      cleanupSocket();
-      return;
-    }
-
-    let stopped = false;
-    let pollTimer;
-
-    const socket = io(getSocketUrl(), {
-      path: window.LUDO_SOCKET_PATH || '/socket.io',
-      transports: ['websocket', 'polling'],
-      withCredentials: true,
-      reconnection: true,
-      reconnectionDelay: 500,
-      reconnectionDelayMax: 4000,
-    });
-    socketRef.current = socket;
-
-    const refreshLobby = async () => {
-      try {
-        const status = await lobbyStatus('ludo');
-        if (stopped) return;
-        setLiveLobby({
-          online: status?.online ?? 0,
-          friends: Array.isArray(status?.friends) ? status.friends : [],
-          invites: Array.isArray(status?.invites) ? status.invites : [],
-        });
-        if (status?.room) {
-          if(gameRef.current.stage==='lobby')setResumeRoom(status.room);else applyServerRoom(status.room, mode);
-        } else setResumeRoom(null);
-      } catch {
-        /* Ignore transient lobby poll error while socket is active */
-      } finally {
-        if (!stopped) {
-          pollTimer = setTimeout(refreshLobby, socket.connected ? 12000 : 3500);
-        }
-      }
-    };
-
-    socket.on('connect', () => {
-      if (stopped) return;
-      setError('');
-      socket.emit('board:watch', { game: 'ludo' }, (res) => {
-        if (stopped) return;
-        if (!res?.ok) {
-          setSocketConnected(false);
-          setError(res?.message || 'Could not join live Ludo.');
-        } else {
-          setSocketConnected(true);
-          setError('');
-          if (res.room) {if(gameRef.current.stage==='lobby')setResumeRoom(res.room);else applyServerRoom(res.room, mode);}
-        }
-      });
-      refreshLobby();
-    });
-
-    socket.on('connect_error', (err) => {
-      if (stopped) return;
-      setSocketConnected(false);
-      setError(
-        err?.message === 'Login required'
-          ? 'Sign in to play online.'
-          : 'Reconnecting…'
-      );
-    });
-
-    socket.on('disconnect', () => {
-      if (!stopped) setSocketConnected(false);
-    });
-
-    socket.on('board:state', (payload) => {
-      if (stopped || payload?.game !== 'ludo') return;
-      setSocketConnected(true);
-      setLiveLobby((old) => ({
-        ...old,
-        online: payload.online ?? old.online,
-        friends: Array.isArray(payload.friends) ? payload.friends : old.friends,
-        invites: Array.isArray(payload.invites) ? payload.invites : old.invites,
-      }));
-      if (payload.room) {
-        if(gameRef.current.stage==='lobby')setResumeRoom(payload.room);else applyServerRoom(payload.room, mode);
-      } else setResumeRoom(null);
-    });
-
-    refreshLobby();
-
-    return () => {
-      stopped = true;
-      clearTimeout(pollTimer);
-      socket.removeAllListeners?.();
-      socket.disconnect();
-      if (socketRef.current === socket) socketRef.current = null;
-      setSocketConnected(false);
-    };
-  }, [mode, applyServerRoom, cleanupSocket]);
+  useLiveConnection({mode, applyServerRoom, cleanupSocket, socketRef, gameRef, setLiveLobby, setResumeRoom, setError, setSocketConnected, getSocketUrl});
 
   // Wallet balance sync
   useEffect(() => {
@@ -539,16 +446,7 @@ function PracticeLudoGame({ onExit }) {
     syncStoredCoins(nextWallet);
 
     const colors = COLORS_BY_COUNT[count];
-    const players = colors.map((color) => ({
-      color,
-      id: color,
-      name:
-        mode === 'bots' && color !== 'blue'
-          ? `Player ${colors.filter((c) => c !== 'blue').indexOf(color) + 2}`
-          : displayName(color, mode, name, colors),
-      computer: mode === 'bots' && color !== 'blue',
-      diceValue: 1,
-    }));
+    const players = colors.map(color => mode === 'bots' ? botSeat(color,colors,name) : localSeat(color,colors,name));
 
     updateGame((g) => ({
       ...initialGame,
@@ -572,19 +470,9 @@ function PracticeLudoGame({ onExit }) {
     setError('');
     setNotice('');
     const cleanName = name.trim().slice(0, 20) || 'Player';
-    const cleanRoom = roomCode.trim().toUpperCase();
-
-    if (targetMode === 'friends' && cleanRoom) {
-      await runBoardCmd('join', { code: cleanRoom, name: cleanName });
-      return;
-    }
-
-    await runBoardCmd('create', {
-      mode: targetMode === 'friends' ? 'friends' : 'online',
-      count,
-      name: cleanName,
-      botFallback: false,
-    });
+    const setup = {runBoardCmd,count,name:cleanName,roomCode};
+    if(targetMode === 'friends') await startFriendMatch(setup);
+    else await startPublicMatch(setup);
   }
 
   function advanceTurn(color, localStatus) {
@@ -764,264 +652,16 @@ function PracticeLudoGame({ onExit }) {
     [delay, name, runBoardCmd, updateGame]
   );
 
-  useEffect(() => {
-    const local = game.mode === 'bots' || game.mode === 'pass';
-    if (!local || game.stage !== 'playing' || !['roll','select'].includes(game.phase)) {
-      if (game.phase !== 'rolling') botClock.current = null;
-      if (game.phase !== 'rolling') localTurnRef.current = { turnColor: null, phase: null, deadline: null };
-      if (game.phase !== 'rolling') setLocalDeadline(null);
-      return;
-    }
-    const bot = game.mode === 'bots' && game.turnColor !== 'blue';
-    const options = game.phase === 'select' ? legalPawns(game.pawns, game.turnColor, game.pendingRoll) : [];
-    let wait = ludoActionDelay(game.phase, bot, options.length === 1);
-    const now = Date.now();
-    const prev = localTurnRef.current;
-    const newTurn = game.phase === 'roll' && (prev.phase !== 'roll' || prev.turnColor !== game.turnColor || !prev.deadline);
-    if (bot) {
-      if (newTurn || !botClock.current) botClock.current = now + 15000;
-      localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline: botClock.current };
-      wait = Math.max(0, botClock.current - (game.phase === 'roll' ? 13000 : 10000) - now);
-      setLocalDeadline(botClock.current);
-    } else {
-      botClock.current = null;
-      const deadline = now + 15000;
-      localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline };
-      setLocalDeadline(deadline);
-    }
-    const timer = setTimeout(() => {
-      if (gameRef.current !== game && (gameRef.current.phase !== game.phase || gameRef.current.turnColor !== game.turnColor || gameRef.current.stage !== 'playing')) return;
-      if (game.phase === 'roll') rollDice(game.turnColor);
-      else {
-        const pick = options.length === 1 ? options[0] : bot && game.entryFee === 0
-          ? chooseProgressiveBotPawn(game.pawns, game.turnColor, game.pendingRoll, game.completedMoves || 0)
-          : chooseBotPawn(game.pawns, game.turnColor, game.pendingRoll);
-        if (pick) movePawn(pick);
-      }
-    }, wait);
-    return () => clearTimeout(timer);
-  }, [game.stage, game.mode, game.turnColor, game.phase, game.pendingRoll, game.pawns, game.entryFee, game.completedMoves, rollDice, movePawn]);
+  useLocalTurn({game, gameRef, botClock, localTurnRef, setLocalDeadline, rollDice, movePawn});
 
   const payout = demoPayout(entryFee, count, feeConfig.rate ?? 10);
 
   if(table)return <CashBoard setup={table} game="ludo" onBack={()=>setTable(null)}/>;
-  if (game.stage === 'lobby') {
-    return (
-      <div className="ludo-lobby">
-        <section className="ludo-lobby-card">
-          <h1 className="ludo-lobby-title">🎲 LUDO</h1>
-
-          {feeConfig.error && <p role="status">{feeConfig.error}</p>}
-          {notice && <p role="status">{notice}</p>}
-
-          <div className="ludo-group-label">Kitne players?</div>
-          <div className="ludo-segmented">
-            {[2, 3, 4].map((n) => (
-              <button
-                key={n}
-                className="ludo-option"
-                aria-pressed={count === n}
-                onClick={() => setCount(n)}
-              >
-                {n} Players
-              </button>
-            ))}
-          </div>
-
-          <div className="ludo-group-label">Choose how to play</div>
-          <div className="ludo-mode-options">
-            {[
-              ['online', 'Play Online', 'Players or computers'],
-              ['bots', 'Bots', entryFee === 0 ? 'Normal → Hard (free)' : 'Computer rivals'],
-              ['pass', 'Local Friends', 'Share one device'],
-              ['friends', 'Online Friends', 'Create or join with a code'],
-            ].map(([value, label, subtitle]) => (
-              <button
-                className="ludo-option"
-                key={value}
-                aria-pressed={mode === value}
-                onClick={() => {
-                  setMode(value);
-                  setRoomCode('');
-                  if(value==='friends')setEntryFee(0);
-                  setError('');
-                  setNotice('');
-                }}
-              >
-                {label}
-                <small>{subtitle}</small>
-              </button>
-            ))}
-          </div>
-
-          {(
-            <label className="ludo-group-label" style={{ display: 'block' }}>
-              Your display name
-              <input
-                value={name}
-                readOnly
-                autoComplete="off"
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  padding: 10,
-                  marginTop: 7,
-                  borderRadius: 8,
-                  border: '1px solid #7285ad',
-                  background: '#18233b',
-                  color: 'white',
-                }}
-              />
-            </label>
-          )}
-
-          {mode === 'friends' && (
-            <label className="ludo-group-label" style={{ display: 'block' }}>
-              Invite code (leave empty to create a room)
-              <input
-                value={roomCode}
-                maxLength={5}
-                inputMode="numeric"
-                placeholder="Enter 5-digit invite code"
-                onChange={(e) => setRoomCode(e.target.value.replace(/\D/g,'').slice(0,5))}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  padding: 10,
-                  marginTop: 7,
-                  borderRadius: 8,
-                  border: '1px solid #7285ad',
-                  background: '#18233b',
-                  color: 'white',
-                  textTransform: 'uppercase',
-                }}
-              />
-            </label>
-          )}
-
-          {(
-            <>
-              <div className="ludo-group-label">Entry amount (₹)</div>
-              <div className="ludo-fees">
-                {[0, 10, 50, 100, 200, 500, 1000].map((n) => (
-                  <button
-                    key={n}
-                    className="ludo-option"
-                    aria-pressed={entryFee === n}
-                    disabled={mode==='friends' && n!==0}
-                    onClick={() => setEntryFee(n)}
-                  >
-                    {n === 0 ? 'FREE' : `₹${n}`}
-                  </button>
-                ))}
-              </div>
-              <div className="ludo-payout">
-                <div>
-                  💰 Play balance: <strong>₹{game.wallet}</strong>
-                </div>
-                <div>Total pot: ₹{payout.pot}</div>
-                {mode==='pass'&&<div>One device · ₹{entryFee*count} total from this wallet. Winner payout returns to this wallet.</div>}
-                <div>
-                  Practice fee ({entryFee === 0 ? 0 : (feeConfig.rate ?? '…')}%): ₹
-                  {entryFee === 0 || feeConfig.rate != null ? payout.fee : '…'}
-                </div>
-                <div>
-                  Winner gets: <strong>₹{entryFee === 0 || feeConfig.rate != null ? payout.prize : '…'}</strong>
-                </div>
-              </div>
-            </>
-          )}
-
-
-
-          {resumeRoom && <div className="ludo-payout"><strong>Existing online match</strong><p>Resume your previous match or leave it before starting another.</p><button className="ludo-option" onClick={()=>applyServerRoom(resumeRoom,mode)}>Resume match</button> <button className="ludo-option" disabled={liveBusy} onClick={async()=>{const result=await runBoardCmd('leave',{code:resumeRoom.code,revision:resumeRoom.revision});if(result){setResumeRoom(null);setRoomCode('');}}}>Leave match</button></div>}
-          {error && <p className="ludo-lobby-error">{error}</p>}
-
-          <button
-            className="ludo-play-button"
-            type="button"
-            disabled={
-              starting ||
-              Boolean(resumeRoom) ||
-              (mode==='friends' && roomCode && !/^\d{5}$/.test(roomCode)) ||
-              liveBusy ||
-              (entryFee > 0 && feeConfig.rate == null) ||
-              ((mode === 'online' || mode === 'friends') && !entryFee && !socketConnected)
-            }
-            onClick={
-              mode === 'online' || mode === 'friends'
-                ? () => {safeSound('unlock');if(entryFee)setTable({mode,count,entry:entryFee,code:mode==='friends'?roomCode:''});else startLiveMode(mode);}
-                : startLocal
-            }
-          >
-            {mode === 'friends'
-              ? roomCode.trim()
-                ? `Join Friend Room (${roomCode.trim()})`
-                : 'Create Friend Room'
-              : mode === 'online'
-                ? 'Find Players'
-                : `Play ${count}-Player Ludo`}
-          </button>
-
-          {typeof onExit === 'function' && (
-            <button
-              className="ludo-back-button"
-              type="button"
-              onClick={exitGame}
-              style={{ width: '100%' }}
-            >
-              ← Back to Lobby
-            </button>
-          )}
-        </section>
-      </div>
-    );
-  }
+  if (game.stage === 'lobby') return <LudoLobby {...{ feeConfig, notice, count, setCount, mode, setMode, setRoomCode, setEntryFee, setError, setNotice, entryFee, name, roomCode, game, payout, resumeRoom, applyServerRoom, liveBusy, runBoardCmd, error, starting, socketConnected, onExit, exitGame, setResumeRoom, setTable, startLiveMode, startLocal }} />;
 
   if (game.stage === 'matching') {
-    return (
-      <div className="ludo-lobby">
-        <div className="ludo-lobby-card">
-          <h2 style={{ color: '#ffe25f' }}>
-            {game.mode === 'friends' ? 'Live Friend Room…' : 'Finding Live Players…'}
-          </h2>
-          {game.roomCode && (
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8 }}>
-              <span className="ludo-small">
-                Invite Code: <strong>{game.roomCode}</strong>
-              </span>
-              <button
-                type="button"
-                className="ludo-option"
-                onClick={() =>
-                  navigator.clipboard
-                    ?.writeText(game.roomCode)
-                    .then(() => setNotice('Room code copied.'))
-                    .catch(() => setNotice('Copy code: ' + game.roomCode))
-                }
-              >
-                Copy
-              </button>
-            </div>
-          )}
-          <p>{game.players.map(p=>p.name).join(" · ")}</p>
-          <p>
-            {game.waitingCount} / {game.playerCount} players connected
-          </p>
-          <p className="ludo-small">
-            {game.mode === 'friends'
-              ? 'Send this 5-digit code to your friend. Ask them to select Online Friends, enter the code and tap Join Friend Room. The match starts when all seats are filled.'
-              : 'Looking for players. Empty seats may be filled by computer opponents after 15 seconds.'}
-          </p>
-          {notice && <p role="status">{notice}</p>}
-          <button className="ludo-back-button" disabled={liveBusy} onClick={cancelLive}>
-            Cancel
-          </button>
-
-          {error && <p className="ludo-lobby-error">{error}</p>}
-        </div>
-      </div>
-    );
+    const Waiting = game.mode === 'friends' ? OnlineFriends : PlayOnline;
+    return <Waiting {...{game,setNotice,notice,liveBusy,cancelLive,error}} />;
   }
 
   const isLive = game.mode === 'online' || game.mode === 'friends';
