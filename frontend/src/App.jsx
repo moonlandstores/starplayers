@@ -614,7 +614,7 @@ function GuestLobby() {
         <button aria-label="Menu" onClick={() => setMenu((v) => !v)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ <span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
+        <strong className="sp-brand"><span className="sp-brand-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polygon points="12.000,1.500 14.645,8.359 21.986,8.755 16.280,13.391 18.172,20.495 12.000,16.500 5.828,20.495 7.720,13.391 2.014,8.755 9.355,8.359" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></span><span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
         <div className="sp-guest-actions">
           <button onClick={() => auth('login')}>Login</button>
           <button className="sp-join" onClick={() => auth('signup')}>
@@ -761,7 +761,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         <button aria-label="Menu" onClick={() => setMenu(!menu)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ <span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
+        <strong className="sp-brand"><span className="sp-brand-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polygon points="12.000,1.500 14.645,8.359 21.986,8.755 16.280,13.391 18.172,20.495 12.000,16.500 5.828,20.495 7.720,13.391 2.014,8.755 9.355,8.359" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></span><span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
         <button className="sp-balance" onClick={() => go('wallet')}>
           {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
         </button>
