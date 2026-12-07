@@ -1,4 +1,3 @@
-import {practiceRedirect} from './games/matka/practiceShare.js';
 import { ADMIN_ROOT } from './adminNavigation.js';
 import {CashDeposits} from './AdminDesk.jsx';
 import BankWithdrawal from './BankWithdrawal.jsx';
@@ -49,10 +48,6 @@ function Opening() {
 
 const LUDO_PRELOAD_IMAGES = [
   '/images/LudoImages/board.jpg',
-  '/images/LudoImages/token-red.webp',
-  '/images/LudoImages/token-green.webp',
-  '/images/LudoImages/token-blue.webp',
-  '/images/LudoImages/token-yellow.webp',
   '/images/LudoImages/panel-red.png',
   '/images/LudoImages/panel-green.png',
   '/images/LudoImages/panel-blue.png',
@@ -195,7 +190,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
         const u = await withTimeout(api('/login', { username, password }), 10000);
         await onLogin(u);
         const room = new URLSearchParams(location.search).get('room');
-        navigate(practiceRedirect(location.search)||(room && /^(?:[A-F0-9]{12}|[0-9]{5})$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/'));
+        navigate(room && /^[A-F0-9]{12}$/i.test(room) ? '/ludo?room=' + encodeURIComponent(room) : '/');
       } else if (mode === 'signup') {
         const r = await withTimeout(api('/register', { name, phone, email, referrerId }), 10000);
         change('login');
@@ -619,7 +614,7 @@ function GuestLobby() {
         <button aria-label="Menu" onClick={() => setMenu((v) => !v)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ StarPlayers</strong>
+        <strong className="sp-brand">☆ <span className="sp-brand-silver">StarPlayers</span></strong>
         <div className="sp-guest-actions">
           <button onClick={() => auth('login')}>Login</button>
           <button className="sp-join" onClick={() => auth('signup')}>
@@ -766,7 +761,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         <button aria-label="Menu" onClick={() => setMenu(!menu)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ StarPlayers</strong>
+        <strong className="sp-brand">☆ <span className="sp-brand-silver">StarPlayers</span></strong>
         <button className="sp-balance" onClick={() => go('wallet')}>
           {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
         </button>
@@ -1068,7 +1063,7 @@ function Shell() {
             ) : (
               <Navigate
                 to={
-                  (type === 'ludo' && new URLSearchParams(location.search).has('room')) || (type === 'matka' && practiceRedirect(location.search))
+                  type === 'ludo' && new URLSearchParams(location.search).has('room')
                     ? '/login' + location.search
                     : '/login'
                 }

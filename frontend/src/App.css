@@ -1086,3 +1086,31 @@ body {
     border-left: 4px solid #047857;
   }
 }
+
+/* Silver sweep on the brand word only; preserve both green navigation bars. */
+.sp-brand-silver {
+  display: inline-block;
+  color: #f1f4f8;
+  text-shadow: 0 0 7px rgba(218, 232, 250, .23);
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .sp-brand-silver {
+    background-image: linear-gradient(112deg, #a7b1c3 0%, #dbe2ec 23%, #aab6c8 39%, #fff 48%, #fff 54%, #eef5ff 60%, #b3bfd0 75%, #a7b1c3 100%);
+    background-size: 230% 100%;
+    background-position: 100% 50%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 0 3px rgba(217, 231, 255, .30));
+    animation: sp-brand-silver-sweep 1.9s linear infinite;
+  }
+}
+@keyframes sp-brand-silver-sweep {
+  from { background-position: 100% 50%; }
+  to { background-position: 0% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-brand-silver { animation: none; background-position: 50% 50%; }
+}

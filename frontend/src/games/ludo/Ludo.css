@@ -636,3 +636,15 @@ button { font: inherit; }
   .ludo-turn-base { animation:none; opacity:.16; }
   .ludo-turn-arrow { animation:none; opacity:1; }
 }
+
+/* Compact entry-fee badge; no changes to board or animation geometry. */
+.ludo-header-pill.ludo-match-price {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  background: linear-gradient(150deg, #1a3e35, #0b2b25);
+  border-color: #c4a76a; color: #ffe7ae;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+  font-variant-numeric: tabular-nums;
+}
+.ludo-match-price small { font-size: .88em; color: #e6d1a3; font-weight: 650; }
+.ludo-match-price strong { font-size: 1.08em; font-weight: 850; }
+@media (max-width: 420px) { .ludo-header-pill.ludo-match-price { gap: 3px; padding-inline: 5px; } }

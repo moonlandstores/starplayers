@@ -414,7 +414,7 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
   if(game==='ludo' && !done) return <LudoScreen perspectiveColor={r.mode === 'online' ? r.meColor : null} animateMoves players={ludoPlayers} pawns={r.pawns} turn={r.turn}
     canRoll={myTurn&&r.phase==='roll'} canRollColor={r.meColor} onRoll={()=>action('roll')}
     onPawnClick={p=>action('move',{pawnId:p.id})} movableIds={movableIds} winner={r.winner}
-    onExit={leave} modeLabel={r.mode==='friends'?'Online Friends':'Live Online'} turnDeadline={r.turnDeadline} status={r.status}/>;
+    onExit={leave} matchEntryFee={0} modeLabel={r.mode==='friends'?'Online Friends':'Live Online'} turnDeadline={r.turnDeadline} status={r.status}/>;
   return (
     <div className="bl-match">
       <section className="bl-card bl-match-head">
@@ -437,6 +437,7 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
           movableIds={movableIds}
           winner={r.winner}
           onExit={leave}
+          matchEntryFee={0}
           modeLabel="Free Online"
           status={r.status}
         />
@@ -700,7 +701,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
       onExit={()=>{if(localPractice){setSavePrompt(true);return;}if(window.confirm('Return to lobby? This match stays active and can be resumed.'))onBack();}} winner={r.winner} animateMoves turnDeadline={r.turnDeadline||r.dueAt}
       modeLabel={({pass:'Local Friends',friends:'Online Friends',online:'Live Online',bots:'vs Bots'})[r.mode]||'Ludo'}
-      balance={balance==null?null:balance/100} winAmount={(r.stakePaise*r.count-Math.floor(r.stakePaise*r.count*r.feePercent/100))/100}
+      matchEntryFee={r.stakePaise/100} winAmount={(r.stakePaise*r.count-Math.floor(r.stakePaise*r.count*r.feePercent/100))/100}
       matchInfo={'Entry '+rupees(r.stakePaise)+' · Fee '+r.feePercent+'%'+(error?' · '+error:!ready?' · Reconnecting…':'')}
       status={r.status}/>{savePrompt&&localPractice&&<div className="ludo-end-modal ludo-exit-modal" role="dialog" aria-modal="true" aria-label="Save local match"><div className="ludo-end-card ludo-exit-card"><h2>Save &amp; Exit?</h2><p className="ludo-end-sub">Pause this practice match and continue later from the same board.</p>{error&&<p role="alert">{error}</p>}<div className="ludo-exit-actions"><button className="ludo-play-button ludo-play-secondary" disabled={busy} onClick={()=>setSavePrompt(false)}>Continue Playing</button><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act('pauseLocal')){setSavePrompt(false);onBack();}}}>Save &amp; Exit</button></div></div></div>}</>;
   return <div className="bl-match"><section className="bl-card">{info}
@@ -718,7 +719,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     {(r.stage==='playing'||(game==='ludo'&&r.stage==='finished'))&&(game==='ludo'?<LudoScreen perspectiveColor={r.mode === 'online' ? r.meColor : null} players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
       canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
       movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
-      onExit={onBack} winner={r.winner} animateMoves modeLabel={setup?'Play balance':'Paid match'} status={r.status}/>:
+      onExit={onBack} winner={r.winner} animateMoves matchEntryFee={r.stakePaise/100} modeLabel={setup?'Play balance':'Paid match'} status={r.status}/>:
       <section className="bl-card bl-snake"><p>{r.status} · Dice {r.game.lastDice||'—'}</p>
         <div className="snk-board-frame"><SnakeBoard game={r.game} selectTarget={myTurn?card:null}
           onTileClick={tile=>{if(myTurn&&card==='drop')act('card',{card:'drop',target:tile});}}/></div>

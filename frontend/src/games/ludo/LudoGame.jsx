@@ -716,7 +716,7 @@ function PracticeLudoGame({ onExit }) {
         winner={game.winnerColor}
         onExit={exitGame}
         winAmount={prize}
-        balance={!isLive ? game.wallet : null}
+        matchEntryFee={isLive ? 0 : game.entryFee}
         status={game.status}
         modeLabel={
           game.mode === 'online'

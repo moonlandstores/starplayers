@@ -14,7 +14,7 @@ export default function LudoScreen(props) {
 function LudoScreenContent({
   players = [], pawns = [], turn = 'blue', rollingColor = null,
   canRoll = false, canRollColor = null, onRoll, onPawnClick, movableIds = [],
-  movingPawnId = null, winner = null, onExit, winAmount = null, balance = null,
+  movingPawnId = null, winner = null, onExit, winAmount = null, matchEntryFee = null,
   animateMoves = false, status = '', modeLabel = 'Practice', turnDeadline = null, matchInfo = '',
 }) {
   const started = useRef(false);
@@ -124,7 +124,7 @@ function LudoScreenContent({
           {modeLabel && modeLabel !== 'vs Bots' ? <span className="ludo-header-pill">{modeLabel}</span> : null}
           {seconds != null && <span className={'ludo-header-pill ludo-timer'+(seconds<=5?' urgent':'')} aria-label="Turn time remaining">⏱ {seconds}s</span>}
           {winAmount != null && <span className="ludo-header-pill">🏆 ₹{winAmount}</span>}
-          {balance != null && <span className="ludo-header-pill">₹{balance}</span>}
+          {matchEntryFee != null && Number.isFinite(Number(matchEntryFee)) && Number(matchEntryFee) >= 0 && <span className="ludo-header-pill ludo-match-price" aria-label="Match entry fee"><small>Match</small><strong>{Number(matchEntryFee) === 0 ? 'FREE' : '₹' + Number(matchEntryFee).toLocaleString('en-IN', {maximumFractionDigits: 2})}</strong></span>}
         </div>
         <div className="ludo-panel-row top-row">{COLORS.slice(0, 2).map(renderPanel)}</div>
         <div className="ludo-board-wrap">
