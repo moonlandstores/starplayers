@@ -1,10 +1,16 @@
 import {useEffect} from 'react';
 import {legalPawns} from '../ludoEngine.js';
-import {isBotTurn,botWait,chooseBotMove} from '../Bots/BotLogic.js';
+import {isBotTurn,botWait,chooseBotMove,BOT_TURN_MS} from '../Bots/BotLogic.js';
 import {localWait,chooseLocalMove} from '../LocalFriends/LocalLogic.js';
 export default function useLocalTurn({game, gameRef, botClock, localTurnRef, setLocalDeadline, rollDice, movePawn}){
   useEffect(() => {
     const local = game.mode === 'bots' || game.mode === 'pass';
+    // Keep the same bot deadline visible throughout dice flight and pawn animation.
+    if (local && game.stage === 'playing' && isBotTurn(game) &&
+        ['rolling','moving','no-move'].includes(game.phase) && botClock.current) {
+      localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline: botClock.current };
+      return;
+    }
     if (!local || game.stage !== 'playing' || !['roll','select'].includes(game.phase)) {
       if (game.phase !== 'rolling') botClock.current = null;
       if (game.phase !== 'rolling') localTurnRef.current = { turnColor: null, phase: null, deadline: null };
@@ -18,7 +24,7 @@ export default function useLocalTurn({game, gameRef, botClock, localTurnRef, set
     const prev = localTurnRef.current;
     const newTurn = game.phase === 'roll' && (prev.phase !== 'roll' || prev.turnColor !== game.turnColor || !prev.deadline);
     if (bot) {
-      if (newTurn || !botClock.current) botClock.current = now + 15000;
+      if (newTurn || !botClock.current) botClock.current = now + BOT_TURN_MS;
       localTurnRef.current = { turnColor: game.turnColor, phase: game.phase, deadline: botClock.current };
       wait = botWait(game.phase, botClock.current, now);
       setLocalDeadline(botClock.current);

@@ -28,7 +28,7 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
           <div className="ludo-mode-options">
             {[
               ['online', 'Play Online', 'Find opponents'],
-              ['bots', 'Bots', 'Computer rivals'],
+              ['bots', 'Bots', 'Hard AI · Practice'],
               ['pass', 'Local Friends', 'Same device'],
               ['friends', 'Online Friends', 'Play with a code'],
             ].map(([value, label, subtitle]) => (
