@@ -38,8 +38,8 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMov
     const dx = (before.x - x) * board.clientWidth / 100;
     const dy = (before.y - anchorY) * board.clientHeight / 100;
     const travel = pin.current.animate([
-      {transform:`translate3d(${dx}px, ${dy}px, 0)`},
-      {transform:'translate3d(0, 0, 0)'}
+      {transform:`translate(-50%, -100%) translate3d(${dx}px, ${dy}px, 0)`},
+      {transform:'translate(-50%, -100%) translate3d(0, 0, 0)'}
     ], {duration,easing:'linear',fill:'none'});
     const hop = art.current.animate([
       { transform: 'translateY(0) scale(1)', offset: 0 },

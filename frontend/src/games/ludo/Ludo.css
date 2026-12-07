@@ -612,7 +612,7 @@ button { font: inherit; }
 
 /* Desktop-only rendering fixes: do not change touch layout or timing. */
 @media (hover: hover) and (pointer: fine) {
-  .ludo-image-board .ludo-pin.ludo-desktop-motion { transition: none; will-change: auto; }
+  .ludo-image-board .ludo-pin.ludo-desktop-motion { translate: none; transform: translate(-50%, -100%); transition: none; will-change: auto; }
   .ludo-image-board .ludo-pin.ludo-desktop-motion.is-moving { will-change: transform; }
   .ludo-pin.ludo-desktop-motion .ludo-pin-art { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
   .ludo-pin.ludo-desktop-motion .ludo-movable-ring { background: none; mask: none; -webkit-mask: none; }
@@ -623,15 +623,15 @@ button { font: inherit; }
     animation: ludo-desktop-yard 760ms ease-in-out infinite; }
   .ludo-turn-arrow { translate: none; scale: none; transform: translate3d(0,-50%,0);
     animation: ludo-desktop-arrow-right 650ms ease-in-out infinite; }
-  .ludo-turn-arrow.from-left { transform: translate3d(0,-50%,0) scaleX(-1);
+  .ludo-turn-arrow.from-left { scale: none; transform: translate3d(0,-50%,0) scaleX(-1);
     animation-name: ludo-desktop-arrow-left; }
   .ludo-panel-holder.is-rolling,.ludo-player-panel.is-rolling { z-index:30; }
   .ludo-player-panel.is-rolling .ludo-dice-button { overflow:visible; }
   .ludo-player-panel.is-rolling .ludo-dice-button img { backface-visibility:hidden; -webkit-backface-visibility:hidden; }
 }
-@keyframes ludo-desktop-yard { 0%,100% { opacity:.035; } 50% { opacity:.29; } }
-@keyframes ludo-desktop-arrow-right { 0%,100% { transform:translate3d(0,-50%,0);opacity:1; } 50% { transform:translate3d(38%,-50%,0);opacity:.45; } }
-@keyframes ludo-desktop-arrow-left { 0%,100% { transform:translate3d(0,-50%,0) scaleX(-1);opacity:1; } 50% { transform:translate3d(-38%,-50%,0) scaleX(-1);opacity:.45; } }
+@keyframes ludo-desktop-yard { 0%,100% { opacity:.035; } 50% { opacity:.36; } }
+@keyframes ludo-desktop-arrow-right { 0%,100% { transform:translate3d(0,-50%,0);opacity:1; } 50% { transform:translate3d(38%,-50%,0);opacity:.22; } }
+@keyframes ludo-desktop-arrow-left { 0%,100% { transform:translate3d(0,-50%,0) scaleX(-1);opacity:1; } 50% { transform:translate3d(-38%,-50%,0) scaleX(-1);opacity:.22; } }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
   .ludo-turn-base { animation:none; opacity:.16; }
   .ludo-turn-arrow { animation:none; opacity:1; }
