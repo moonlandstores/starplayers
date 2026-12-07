@@ -1,3 +1,4 @@
+const {install:installDepositAttempts,attemptPath,linkAttempt}=require('./deposit-attempts');
 const {hasAccess,reviewDeposit}=require('./access-pass');
 'use strict';
 const crypto=require('node:crypto');
@@ -55,6 +56,7 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
    }));
  }
  const publicRow=u=>({id:u.id,name:u.name,email:u.email,phone:u.phone,createdAt:u.createdAt,lastSeenAt:u.lastSeenAt||0,verified:!!u.password,role:role(u),archived:!!u.archived,...totals(u),gameUnlocked:hasAccess(u,localReset)});
+ installDepositAttempts({app,store,wrap,aut,staffAuth,adm,rate,cashEnabled,paymentSettings});
  app.get('/api/practice/status',aut,wrap(async(req,res)=>{const [u,c]=await Promise.all([store.get(playerPath(req.player.id)),settings(store)]);const ref=u.referrerId&&c.referrals?await store.get(playerPath(u.referrerId)):null;res.json({...totals(u),referralEligible:!!(ref?.password&&!ref.suspended&&!ref.archived&&ref.id!==u.id),paymentPending:!!u.accessOrder&&!u.accessPaidAt,pendingDepositAmount:u.accessOrder&&!u.accessPaidAt?(u.orderAmount||20000)/100:null,sharedGameWallet:localReset||u.accessPolicy===2||!!u.firstGameDeposit||!!u.freeReferralCoins,id:u.id,admin:isAdmin(u),role:role(u),settings:c,localMatka:localReset,gameUnlocked:hasAccess(u,localReset),freeReferralsEarned:u.freeReferralsEarned||0,freeReferralCoins:u.freeReferralCoins||0,freeInviteBonus:u.freeInviteBonus||0});}));
  app.get('/api/practice/history',aut,wrap(async(req,res)=>res.json(await store.list('practiceEvents',{field:'playerId',value:req.player.id,limit:100,sort:'at'}))));
  app.get('/api/practice/deposits',aut,wrap(async(req,res)=>{const [requests,payment]=await Promise.all([store.list('testDeposits',{field:'playerId',value:req.player.id,limit:100,sort:'at'}),paymentSettings(store)]);res.json({requests,payment});}));
@@ -64,7 +66,8 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
   const {amount,method,reference}=req.body;
   if(!Number.isSafeInteger(amount)||amount<200||!Number.isSafeInteger(amount*100)||!['google-pay-test','phonepe-test'].includes(method)||typeof reference!=='string'||!/^\d{12}$/.test(reference))throw fail(400,'Enter ₹200 or more and a 12-digit UTR.');
   const id=req.player.id,key='UPI-'+reference,p='testDeposits/'+key;
-  const result=await store.tx(async t=>{const [u,prior,c,pay]=await Promise.all([t.get(playerPath(id)),t.get(p),settings(t),paymentSettings(t)]);if(!u?.password||u.suspended||u.archived)throw fail(403,'Account unavailable');if(prior){if(prior.playerId===id&&prior.amount===amount)return {id:key,state:prior.state,duplicate:true};throw fail(409,'Test reference already used');}if(!pay.enabled)throw fail(409,'Test requests paused');if(amount<c.minimum)throw fail(400,`Minimum test request is ${c.minimum} credits.`);t.set(p,{id:key,playerId:id,amount,method,reference,state:'pending',at:Date.now(),alias:pay.alias,holder:pay.holder});return {id:key,state:'pending'};});res.json(result);
+  const ap=attemptPath(id,false);
+  const result=await store.tx(async t=>{const [u,prior,c,pay,attempt]=await Promise.all([t.get(playerPath(id)),t.get(p),settings(t),paymentSettings(t),t.get(ap)]);if(!u?.password||u.suspended||u.archived)throw fail(403,'Account unavailable');if(prior){if(prior.playerId===id&&prior.amount===amount)return {id:key,state:prior.state,duplicate:true};throw fail(409,'Test reference already used');}if(!pay.enabled)throw fail(409,'Test requests paused');if(amount<c.minimum)throw fail(400,`Minimum test request is ${c.minimum} credits.`);t.set(p,{id:key,playerId:id,amount,method,reference,state:'pending',at:Date.now(),alias:pay.alias,holder:pay.holder});linkAttempt(t,ap,attempt,amount,pay.alias,req.body.attemptId,key);return {id:key,state:'pending'};});res.json(result);
  }));
  app.get('/api/admin/session',staffAuth,adm,(req,res)=>res.json({role:role(req.player)}));
  app.get('/api/admin/dashboard',staffAuth,adm,wrap(async(req,res)=>{

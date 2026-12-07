@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const {attemptPath,linkAttempt}=require('./deposit-attempts');
 const {balancePath,balanceOf}=require('./game-wallet');
 const fail = (status, message) => Object.assign(Error(message), {status});
 
@@ -48,11 +49,13 @@ function cashDepositRoutes({app, store, wrap, auth, rate}) {
         if (old.playerId !== playerId || old.amount !== amount) throw fail(409,'UTR already submitted');
         return old;
       }
-      const payment = await t.get('settings/testPayment');
+      const ap=attemptPath(playerId,true);
+      const [payment,attempt] = await Promise.all([t.get('settings/testPayment'),t.get(ap)]);
       if (payment?.enabled === false) throw fail(409,'Deposits paused');
       if(req.body.payee && req.body.payee!==payment?.alias)throw fail(409,'Payment destination changed. Contact admin with your reference.');
       const row = {id, playerId, amount, utr,holder:payment?.holder||'',alias:payment?.alias||'', state:'pending', at:Date.now()};
       t.set(path,row);
+      linkAttempt(t,ap,attempt,amount,payment?.alias||'',req.body.attemptId,id);
       return row;
     });
     res.json(row);

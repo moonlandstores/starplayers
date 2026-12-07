@@ -4,7 +4,7 @@ import {ADMIN_ROOT, adminPage} from './adminNavigation';
 import './admin-layout.css';
 
 const groups = [
-  ['Workspace', ['overview', 'deposits', 'withdrawals', 'players']],
+  ['Workspace', ['overview', 'deposit attempts', 'deposits', 'withdrawals', 'players']],
   ['Operations', ['games', 'banners', 'performance', 'manual', 'bulk']],
   ['Administration', ['settings', 'payment', 'events', 'audit', 'test reset']]
 ];
