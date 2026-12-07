@@ -130,6 +130,23 @@ function CompactMarketCard({marketKey,name,round}){
     <div className="mp-compact-times"><span>Open Time: <strong>{compactMarketTime(round?.scheduledOpenAt)}</strong></span><span>Close Time: <strong>{compactMarketTime(round?.scheduledCloseAt)}</strong></span></div>
   </Link>;
 }
+// Shared, read-only round header for both market detail pages.
+function DetailRoundHeader({round,now}){
+  const status=roundStatus(round,now);
+  return <div className="mp-detail-round">
+    <div className="mp-detail-head"><h3>Current Round</h3><span className="mp-detail-status">{status}</span></div>
+    <div className="mp-detail-result">
+      <small>Result</small>
+      <strong>{compactMarketResult(round?.result)}</strong>
+    </div>
+    <div className="mp-detail-times" aria-label="Scheduled result times in IST">
+      {[["Open Time",round?.scheduledOpenAt],["Close Time",round?.scheduledCloseAt]].map(([label,value])=><div className="mp-detail-time" key={label}>
+        <span className="mp-detail-time-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{label}</span>
+        <strong>{compactMarketTime(value)}</strong>
+      </div>)}
+    </div>
+  </div>;
+}
 function SlipActions({round}){
   const [preview,setPreview]=useState(null),[feedback,setFeedback]=useState(''),[showLink,setShowLink]=useState(false);
   const url=makePracticeLink(location.origin,round);
@@ -256,9 +273,7 @@ export default function MatkaGame(){
       ) : (
         <>
           <section className="mp-card">
-            <div className="mp-round-head"><h3>Current round</h3><span>{roundStatus(round,now)}</span></div>
-            {market==='kalyan'&&<RoundTimes round={round} now={now}/>}
-            <ResultLine result={round?.result}/>
+            <DetailRoundHeader round={round} now={now}/>
             {shared&&<div className="mp-shared-draft"><strong>Shared practice selections</strong><p>{shared.rows.map(p=>predictionNames[p.type]+' '+p.number+' · ₹'+p.selectionCoins).join(' / ')}</p>{round?.id===shared.round&&shared.rows.every(p=>available.includes(p.type))?<button type="button" disabled={busy} onClick={()=>{setSelected(shared.rows);setMessage('Draft loaded. Review amounts and confirm only if you wish.');}}>Load selections</button>:<p>This round is closed or changed. Selections are view-only.</p>}</div>}
             {available.length>0 ? (
               <form className="mp-select-form" onSubmit={submit}>
