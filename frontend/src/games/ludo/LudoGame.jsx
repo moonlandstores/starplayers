@@ -212,9 +212,15 @@ function PracticeLudoGame({ onExit }) {
           }))
         : prev.players;
 
+      const desktop = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      // A repeated dice face is still a new roll. The server's roll transition
+      // identifies it even if the numeric face is unchanged.
+      const repeatedDesktopRoll = desktop && prev.stage === 'playing' && prev.phase === 'roll' &&
+        /rolled|no legal|three sixes/i.test(room.status || '') &&
+        (room.phase !== prev.phase || (room.turnColor ?? room.turn) !== prev.turnColor || room.status !== prev.status);
       const diceChange = room.players?.find((p) =>
         prev.players?.some((old) => old.color === p.color && old.diceValue !== p.diceValue)
-      );
+      ) || (repeatedDesktopRoll ? room.players?.find(p=>p.color===prev.turnColor) : null);
       const rollingColor = room.rollingColor || diceChange?.color || null;
       const movedPawn = room.pawns?.find((p) => {
         const old = prev.pawns?.find((x) => x.id === p.id);

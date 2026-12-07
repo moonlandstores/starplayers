@@ -21,24 +21,34 @@ const LABELS = {
 const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMovable, isMoving, onClick }) {
   const lastTouchAt = useRef(0);
   const art = useRef(null);
-  const previousPos = useRef(pawn.pos);
+  const pin = useRef(null);
+  const anchorY = y + (slotHeight ? slotHeight / 2 : PIN_DROP);
+  const previous = useRef({pos:pawn.pos,x,y:anchorY});
   const desktopHop = typeof window !== 'undefined' && typeof Element !== 'undefined' &&
     typeof Element.prototype.animate === 'function' &&
     window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   useLayoutEffect(() => {
-    const changed = previousPos.current !== pawn.pos;
-    previousPos.current = pawn.pos;
-    if (!desktopHop || !isMoving || !changed || !art.current) return;
-    const duration = parseFloat(getComputedStyle(art.current).getPropertyValue('--ludo-hop')) || 245;
-    const animation = art.current.animate([
+    const before = previous.current;
+    previous.current = {pos:pawn.pos,x,y:anchorY};
+    if (!desktopHop || !isMoving || before.pos === pawn.pos || !art.current || !pin.current) return;
+    const board = pin.current.parentElement;
+    const duration = parseFloat(getComputedStyle(art.current).getPropertyValue('--ludo-hop')) || 260;
+    // Start at the old cell, then move on the compositor instead of repeatedly laying out left/top.
+    const dx = (before.x - x) * board.clientWidth / 100;
+    const dy = (before.y - anchorY) * board.clientHeight / 100;
+    const travel = pin.current.animate([
+      {transform:`translate3d(${dx}px, ${dy}px, 0)`},
+      {transform:'translate3d(0, 0, 0)'}
+    ], {duration,easing:'linear',fill:'none'});
+    const hop = art.current.animate([
       { transform: 'translateY(0) scale(1)', offset: 0 },
       { transform: 'translateY(-58%) scale(1.07)', offset: .45 },
       { transform: 'translateY(0) scale(1.06,.93)', offset: .84 },
       { transform: 'translateY(0) scale(1)', offset: 1 },
     ], { duration, easing: 'linear', fill: 'none' });
-    return () => animation.cancel();
-  }, [desktopHop, isMoving, pawn.pos]);
+    return () => {travel.cancel();hop.cancel();};
+  }, [desktopHop, isMoving, pawn.pos,x,anchorY]);
   const handleSelect = (e) => {
     e.stopPropagation();
     if (isMovable) {
@@ -65,8 +75,9 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMov
 
   return (
     <button
+      ref={pin}
       type="button"
-      className={`ludo-pin ${slotWidth ? 'stacked' : ''} ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
+      className={`ludo-pin ${desktopHop ? 'ludo-desktop-motion' : ''} ${slotWidth ? 'stacked' : ''} ${isMovable ? 'is-movable' : ''} ${isMoving ? 'is-moving' : ''}`}
       disabled={!isMovable}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
@@ -74,13 +85,13 @@ const Pawn = React.memo(function Pawn({ pawn, x, y, slotWidth, slotHeight, isMov
       style={{
         '--pin-color': `var(--ludo-${pawn.color})`,
         left: `${x}%`,
-        top: `${y + (slotHeight ? slotHeight / 2 : PIN_DROP)}%`,
+        top: `${anchorY}%`,
         width: `${slotWidth || PIN_WIDTH}%`,
         height: `${slotHeight || PIN_HIT_HEIGHT}%`,
         zIndex: isMoving ? 1200 : isMovable ? 999 : 12 + Math.round(y),
       }}
     >
-      {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring" />}
+      {isMovable && !isMoving && <span aria-hidden="true" className="ludo-movable-ring">{desktopHop && <svg viewBox="0 0 100 100" focusable="false" aria-hidden="true"><circle cx="50" cy="50" r="44" stroke="#111" strokeWidth="10" fill="none"/><circle cx="50" cy="50" r="44" stroke="#fff" strokeWidth="10" strokeDasharray="34.56 34.56" fill="none"/></svg>}</span>}
       <img
         ref={art}
         key={desktopHop ? 'desktop' : isMoving ? pawn.pos : 'rest'}

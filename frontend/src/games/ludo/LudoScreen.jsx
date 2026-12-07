@@ -24,6 +24,11 @@ function LudoScreenContent({
       ludoSound.start();
     }
   }, [winner]);
+  const desktop = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  useEffect(()=>{
+    if (!desktop) return;
+    for(let n=1;n<=6;n++){const image=new Image();image.src=`/images/LudoImages/dice-${n}.png`;}
+  },[desktop]);
   const byColor = Object.fromEntries(players.map(p => [p.color, p]));
   const names = Object.fromEntries(players.map(p => [p.color, String(p.name || 'Player').replace(/\s*\(CPU\)$/, '')]));
   const bots = players.filter(p=>p.computer || /\(CPU\)$/.test(p.name || '')).map(p=>names[p.color]);
@@ -34,7 +39,7 @@ function LudoScreenContent({
     const id=setInterval(()=>setClock(Date.now()),250);
     return ()=>clearInterval(id);
   },[turnDeadline,winner]);
-  const seconds=turnDeadline && !winner ? Math.max(0, Math.min(15,Math.ceil((turnDeadline-clock+999)/1000))) : null;
+  const seconds=turnDeadline && !winner ? Math.max(0, Math.min(15,Math.ceil((turnDeadline-clock+(desktop?0:999))/1000))) : null;
   const [networkRoll, setNetworkRoll] = useState(null);
   const rolling = rollingColor || networkRoll;
   const [faces, setFaces] = useState({});
@@ -79,7 +84,7 @@ function LudoScreenContent({
   useEffect(() => {
     const previous = previousRoll.current;
     previousRoll.current = {signature: rollSignature, turn};
-    if (!animateMoves || previous.signature === rollSignature || !/rolled|no legal|three sixes/i.test(status)) {
+    if (!animateMoves || (previous.signature === rollSignature && (!desktop || previous.turn === turn)) || !/rolled|no legal|three sixes/i.test(status)) {
       setNetworkRoll(null);
       return;
     }
@@ -87,9 +92,12 @@ function LudoScreenContent({
     ludoSound.dice();
     const timer = setTimeout(() => setNetworkRoll(null), 320);
     return () => clearTimeout(timer);
-  }, [animateMoves, rollSignature, turn, status]);
+  }, [animateMoves, rollSignature, turn, status, desktop]);
+  // During a server-driven hop the next turn is already known. Keep the visual
+  // highlight on the moving player until landing, without changing game rules.
+  const visualTurn = desktop ? ((frame?.pieces || pawns).find(p=>p.id === (frame?.id || movingPawnId))?.color || rolling || turn) : turn;
   const renderPanel = color => byColor[color] ? (
-    <div className="ludo-panel-holder" key={color}>
+    <div className={'ludo-panel-holder'+(rolling===color?' is-rolling':'')} key={color}>
       <PlayerPanel
         color={color} name={byColor[color].name}
         value={rolling === color ? (faces[color] || 1) : (byColor[color].diceValue || 1)}
@@ -101,7 +109,7 @@ function LudoScreenContent({
           /three sixes|no moves|no legal/i.test(status) ? 'Pass' :
           canRoll && canRollColor === color ? 'Roll' : ''
         ) : ''}
-        active={turn === color && !winner}
+        active={visualTurn === color && !winner}
         canRoll={!frame && !movingPawnId && !rolling && turn === color && canRoll && canRollColor === color && !winner}
         onRoll={()=>{ludoSound.unlock();onRoll?.(color);}}
       />
@@ -121,8 +129,8 @@ function LudoScreenContent({
         <div className="ludo-panel-row top-row">{COLORS.slice(0, 2).map(renderPanel)}</div>
         <div className="ludo-board-wrap">
           <LudoBoard
-            pawns={frame?.pieces||pawns} names={names} turn={turn} winner={winner}
-            movingPawnId={frame?.id||movingPawnId} movableIds={frame?[]:movableIds} onPawnClick={onPawnClick}
+            pawns={frame?.pieces||pawns} names={names} turn={visualTurn} winner={winner}
+            movingPawnId={frame?.id||movingPawnId} movableIds={frame || (desktop && rolling) ? [] : movableIds} onPawnClick={onPawnClick}
           />
         </div>
         <div className="ludo-panel-row bottom-row">{COLORS.slice(2).map(renderPanel)}</div>

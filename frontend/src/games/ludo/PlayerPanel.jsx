@@ -23,7 +23,7 @@ function PlayerPanel({
 
   return (
     <div
-      className={`ludo-player-panel player-${color} ${active ? 'is-active' : ''} ${clickable ? 'is-clickable' : ''}`}
+      className={`ludo-player-panel player-${color} ${active ? 'is-active' : ''} ${clickable ? 'is-clickable' : ''} ${rolling ? 'is-rolling' : ''}`}
     >
       <img
         src={`${IMG}/panel-${color}.png`}
