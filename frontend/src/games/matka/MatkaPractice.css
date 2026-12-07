@@ -72,31 +72,44 @@
 @media(max-width:340px){.mp-compact-times strong{display:block}}
 
 
-/* Market title only: a soft travelling metallic gold highlight. */
+/* Market titles: high-contrast gold with an immediately visible moving highlight. */
+.mp-market-compact .mp-compact-heading h2 {
+  display: table;
+  max-width: 100%;
+  margin: 0 auto 4px;
+  color: #ffd04b;
+  text-shadow: 0 0 9px rgba(255, 174, 25, .45);
+}
 @supports ((background-clip: text) or (-webkit-background-clip: text)) {
   .mp-market-compact .mp-compact-heading h2 {
-    background-image: linear-gradient(110deg, #d9a949 0%, #f3cc70 35%, #fff5d1 48%, #ffe598 53%, #e5b454 66%, #d9a949 100%);
-    background-size: 250% 100%;
-    background-position: 100% 50%;
+    background-image: linear-gradient(100deg,
+      #e9a017 0%, #ffc83d 23%, #ffe080 32%,
+      #ffffff 44%, #fffdf0 54%, #ffe080 66%,
+      #ffc83d 75%, #e9a017 100%);
+    background-size: 210% 100%;
+    background-position: 0% 50%;
     background-clip: text;
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-    color: #f1d295;
-    animation: mp-market-gold-sweep 3.2s linear infinite;
+    text-shadow: none;
+    filter: drop-shadow(0 0 4px rgba(255, 184, 34, .55));
+    animation: mp-market-gold-sweep 1.65s ease-in-out infinite alternate;
   }
   .mp-market-grid-stack .mp-market-compact:nth-child(2) .mp-compact-heading h2 {
-    animation-delay: -1.6s;
+    animation-delay: -.35s;
   }
 }
 @keyframes mp-market-gold-sweep {
-  from { background-position: 100% 50%; }
-  to { background-position: -66.6667% 50%; }
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mp-market-compact .mp-compact-heading h2 {
     animation: none;
     background: none;
     -webkit-text-fill-color: currentColor;
-    color: #f1d295;
+    color: #ffd04b;
+    filter: none;
+    text-shadow: 0 0 6px rgba(255, 174, 25, .4);
   }
 }
