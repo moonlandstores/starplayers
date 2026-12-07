@@ -3,7 +3,7 @@ import { COLOR_ORDER, FINISH_POSITION, getGlobalPos, SAFE_SQUARES, legalPawns, p
 // Local practice only. Search hypothetical dice, never the real RNG.
 const SAFE = new Set(SAFE_SQUARES);
 const F = FINISH_POSITION;
-const pawnValue = p => p.pos < 0 ? 0 : p.pos === F ? 145 : 19 + p.pos * 1.3 + (p.pos >= 51 ? 17 : 0);
+const pawnValue = p => p.pos < 0 ? 0 : p.pos === F ? 145 : 10 + p.pos * 1.7 + (p.pos >= 51 ? 17 : 0);
 const distance = (a,b) => (b-a+52)%52;
 const canHit = (p, target) => {
   if (p.g == null || target == null || SAFE.has(target)) return false;
@@ -20,7 +20,11 @@ function evaluate(board, colors) {
     if (own.every(p=>p.pos===F)) return 100000;
     let score=own.reduce((s,p)=>s+p.v+(p.g!=null&&SAFE.has(p.g)?7:0),0);
     const active=own.filter(p=>p.pos>=0&&p.pos<F).length;
-    score+=active>=2?8:0;
+    // Prefer a lead pawn and one mobile backup. Releasing every pawn is
+    // not automatically an improvement; home-stretch pawns are already safe.
+    const track=own.filter(p=>p.g!=null).length;
+    score+=active>=2?5:0;
+    if(track>2)score-=18*(track-2)+6*(track-2)**2;
     for(const p of own){
       if(p.g==null)continue;
       if(!SAFE.has(p.g)){
@@ -88,19 +92,56 @@ function makeSearch(colors){
   return {chance,afterMove,index};
 }
 
+// Probability that at least one opponent can capture this pawn on its next
+// single roll. Count distinct legal faces per opponent, not number of pawns.
+function exposure(board,pawn){
+  const g=getGlobalPos(pawn.color,pawn.pos);
+  if(g==null||SAFE.has(g))return 0;
+  const faces=new Map();
+  for(const enemy of board){
+    if(enemy.color===pawn.color)continue;
+    const eg=getGlobalPos(enemy.color,enemy.pos);
+    if(eg==null)continue;
+    const d=distance(eg,g);
+    if(d<1||d>6||enemy.pos+d>50)continue;
+    if(!faces.has(enemy.color))faces.set(enemy.color,new Set());
+    faces.get(enemy.color).add(d);
+  }
+  let survive=1;
+  for(const f of faces.values())survive*=1-f.size/6;
+  return 1-survive;
+}
 function rankMoves(pawns,color,dice,{colors:order,sixCount=0}={}){
   const present=new Set(pawns.map(p=>p.color));
   const colors=(order||COLOR_ORDER).filter(c=>present.has(c));
   if(!colors.includes(color)||colors.length<2)return [];
   const search=makeSearch(colors), ci=search.index(color);
-  return legalPawns(pawns,color,dice).map(p=>{
+  const mine=pawns.filter(p=>p.color===color);
+  const track=mine.filter(p=>getGlobalPos(color,p.pos)!=null).length;
+  const candidates=legalPawns(pawns,color,dice).map(p=>{
+    const m=projectedMove(pawns,p.id,dice);
     const a=search.afterMove(pawns,color,dice,p,dice===6?Math.max(1,sixCount):0);
+    const moved=a.board.find(q=>q.id===p.id);
+    return {p,m,a,oldRisk:exposure(pawns,p),risk:exposure(a.board,moved)};
+  });
+  // Keep third/fourth pawns in reserve when an existing pawn has a useful,
+  // reasonably safe advance. Release remains legal when it is the only
+  // choice or alternatives are dangerous; capture/home always take priority
+  // in the scoring rather than forcing a particular pawn or outcome.
+  const usefulAdvance=candidates.some(x=>x.p.pos>=0&&(x.m.reachedHome||x.m.capturedIds.length||x.risk===0||x.risk<x.oldRisk));
+  return candidates.map(({p,m,a,oldRisk,risk})=>{
     if(isWinner(a.board,color))return {p,score:1e9};
     const immediate=evaluate(a.board,colors)[ci];
-    // Two future rolls, including actual turn order and any bonus turns.
-    // In 3/4-player matches, longer range backup coverage is also scored above.
     const future=search.chance(a.board,a.color,a.sixes,2)[ci];
-    return {p,score:.22*immediate+.78*future};
+    let score=.30*immediate+.70*future;
+    // Penalize newly exposing a valuable lead pawn. Escape is rewarded.
+    score+=(oldRisk-risk)*(26+Math.max(0,p.pos)*1.1);
+    score-=risk*(15+Math.max(0,m.to)*.65);
+    if(m.reachedHome)score+=30;
+    if(m.capturedIds.length)score+=18;
+    if(p.pos>=0 && !m.reachedHome)score+=dice*1.8;
+    if(p.pos<0 && track>=2 && usefulAdvance)score-=track>=3?76:52;
+    return {p,score};
   }).sort((a,b)=>b.score-a.score||a.p.index-b.p.index);
 }
 export function scorePracticeMove(pawns,color,dice,pawn,context){

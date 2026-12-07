@@ -121,7 +121,7 @@ function LudoScreenContent({
       <div className="ludo-screen-stage">
         <div className="ludo-header-row">
           <button className="ludo-exit" type="button" onClick={onExit}>← Exit</button>
-          <span className="ludo-header-pill">{modeLabel}</span>
+          {modeLabel && modeLabel !== 'vs Bots' ? <span className="ludo-header-pill">{modeLabel}</span> : null}
           {seconds != null && <span className={'ludo-header-pill ludo-timer'+(seconds<=5?' urgent':'')} aria-label="Turn time remaining">⏱ {seconds}s</span>}
           {winAmount != null && <span className="ludo-header-pill">🏆 ₹{winAmount}</span>}
           {balance != null && <span className="ludo-header-pill">₹{balance}</span>}
@@ -135,7 +135,6 @@ function LudoScreenContent({
         </div>
         <div className="ludo-panel-row bottom-row">{COLORS.slice(2).map(renderPanel)}</div>
         <div className="ludo-status" role="status" aria-live="polite">{status}</div>
-        {bots.length>0 && <div className="ludo-match-info">Computer opponents: {bots.join(', ')}</div>}
         {matchInfo && <div className="ludo-match-info">{matchInfo}</div>}
       </div>
     </main>
