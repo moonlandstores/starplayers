@@ -614,7 +614,7 @@ function GuestLobby() {
         <button aria-label="Menu" onClick={() => setMenu((v) => !v)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ <span className="sp-brand-silver">StarPlayers</span></strong>
+        <strong className="sp-brand">☆ <span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
         <div className="sp-guest-actions">
           <button onClick={() => auth('login')}>Login</button>
           <button className="sp-join" onClick={() => auth('signup')}>
@@ -761,7 +761,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         <button aria-label="Menu" onClick={() => setMenu(!menu)}>
           ☰
         </button>
-        <strong className="sp-brand">☆ <span className="sp-brand-silver">StarPlayers</span></strong>
+        <strong className="sp-brand">☆ <span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
         <button className="sp-balance" onClick={() => go('wallet')}>
           {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
         </button>

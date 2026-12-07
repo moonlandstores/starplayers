@@ -1114,3 +1114,30 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sp-brand-silver { animation: none; background-position: 50% 50%; }
 }
+
+/* High-contrast brand and moving emerald highlight, without changing navigation layout. */
+.sp-brand-word{display:inline;white-space:nowrap}
+.sp-brand-gold{color:#ffd34f;-webkit-text-fill-color:#ffd34f;text-shadow:0 1px 2px #352007,0 0 8px #f6b62480;font-weight:700}
+.sp-brand-silver{display:inline-block;color:#f1f5fa;-webkit-text-fill-color:currentColor;text-shadow:0 1px 2px #062c24;filter:none}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .sp-brand-silver{background-image:linear-gradient(105deg,#c5d0dc 30%,#fff 47%,#fff 53%,#c5d0dc 70%);background-size:260% 100%;background-position:100% 50%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#f1f5fa;text-shadow:none;animation:sp-brand-silver-sweep 1.9s linear infinite}
+}
+.sp-lobby-head,.sp-lobby-nav{
+  background-color:#064735;
+  background-image:linear-gradient(110deg,transparent 34%,rgba(35,210,148,.12) 40%,rgba(71,232,170,.42) 47%,rgba(157,255,211,.50) 50%,rgba(71,232,170,.42) 53%,rgba(35,210,148,.12) 60%,transparent 66%),linear-gradient(90deg,#032a20,#07583e 50%,#043b2d);
+  background-repeat:no-repeat;
+  background-size:250% 100%,100% 100%;
+  background-position:50% 50%,center;
+}
+@media (prefers-reduced-motion:no-preference){
+  .sp-lobby-head,.sp-lobby-nav{animation:sp-brand-emerald-sweep 3.2s linear infinite;}
+  .sp-lobby-nav{animation-delay:-1.6s;}
+}
+@keyframes sp-brand-emerald-sweep{
+  from{background-position:100% 50%,center}
+  to{background-position:0% 50%,center}
+}
+@media (prefers-reduced-motion:reduce){
+  .sp-brand-silver,.sp-lobby-head,.sp-lobby-nav{animation:none}
+  .sp-lobby-head,.sp-lobby-nav{background-position:100% 50%,center}
+}
