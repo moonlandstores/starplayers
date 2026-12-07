@@ -34,11 +34,13 @@ function slipImage(round){
   const width=1000, firstRow=340, rowHeight=66;
   const rowsEnd=firstRow+rowHeight*rows.length;
   canvas.width=width;
-  canvas.height=rowsEnd+200;
+  canvas.height=rowsEnd+352;
   const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('Canvas unavailable');
   const forest='#30472a', cream='#faf9f2', ink='#202a2d', gold='#f2be55';
-  const timestamp=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true});
+  const dateFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'});
+  const dateValue=[round.startsAt,round.scheduledOpenAt,rows[0]?.at,round.createdAt].find(v=>typeof v==='number'&&Number.isFinite(v)&&v>0&&Number.isFinite(new Date(v).getTime()));
+  const roundDate=dateValue==null?'Date unavailable':dateFormat.format(dateValue)+' (IST)';
   const rupees=n=>'₹'+n.toLocaleString('en-IN');
   function text(value,x,y,size,color,weight=500,align='left'){
     ctx.font=weight+' '+size+'px system-ui, sans-serif';
@@ -62,10 +64,9 @@ function slipImage(round){
   text('StarPlayers',219,214,42,gold,650,'center');
   text('https://starplayers.onrender.com',56,269,23,cream);
   text(marketNames[round.market],946,203,38,cream,700,'right');
-  text('Practice selection slip',946,241,24,gold,500,'right');
+  text(roundDate,946,241,26,gold,600,'right');
   text('Bet type',74,324,23,cream,700);
-  text('Number',317,324,23,cream,700,'center');
-  text('Placed on (IST)',434,324,23,cream,700);
+  text('Number',500,324,25,cream,700,'center');
   text('Amount',924,324,23,cream,700,'right');
   let total=0,complete=true;
   rows.forEach((entry,i)=>{
@@ -73,17 +74,40 @@ function slipImage(round){
     if(i%2===0){rounded(54,top,892,rowHeight-4,13);ctx.fillStyle=cream;ctx.fill();}
     const amount=entry.selectionCoins??entry.spentCoins;
     if(amount==null)complete=false;else total+=amount;
-    const at=new Date(entry.at);
-    const placed=entry.at!=null&&Number.isFinite(at.getTime())?timestamp.format(at):'—';
     text(predictionNames[entry.type],74,top+40,26,color);
-    text(String(entry.number),317,top+40,27,color,700,'center');
-    text(placed,434,top+40,22,color);
+    text(String(entry.number),500,top+40,30,color,700,'center');
     text(amount==null?'—':rupees(amount),924,top+40,26,color,650,'right');
   });
   text(rows.length+' bets',74,rowsEnd+73,25,cream);
   rounded(592,rowsEnd+25,354,70,10);ctx.fillStyle=gold;ctx.fill();
   text('Total',616,rowsEnd+71,27,ink,600);
   text(complete?rupees(total):'—',922,rowsEnd+73,34,ink,750,'right');
+  // Gold brand seal: identifies this as a practice record, not a cash receipt.
+  const sealX=500, sealY=rowsEnd+220;
+  ctx.save();
+  const metallic=ctx.createLinearGradient(sealX-110,sealY-110,sealX+110,sealY+110);
+  metallic.addColorStop(0,'#b88026');
+  metallic.addColorStop(.25,'#ffe7a0');
+  metallic.addColorStop(.5,'#dca240');
+  metallic.addColorStop(.75,'#fff0b8');
+  metallic.addColorStop(1,'#b88026');
+  ctx.strokeStyle=metallic;
+  for(const [radius,lineWidth] of [[108,5],[98,1.5]]){
+    ctx.beginPath();ctx.arc(sealX,sealY,radius,0,Math.PI*2);ctx.lineWidth=lineWidth;ctx.stroke();
+  }
+  ctx.beginPath();
+  for(let i=0;i<10;i++){
+    const a=-Math.PI/2+i*Math.PI/5, r=i%2?12:27;
+    const x=sealX+Math.cos(a)*r,y=sealY-47+Math.sin(a)*r;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.closePath();ctx.fillStyle=metallic;ctx.fill();
+  text('StarPlayers',sealX,sealY+6,29,metallic,750,'center');
+  ctx.strokeStyle=gold;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(sealX-65,sealY+17);ctx.lineTo(sealX+65,sealY+17);ctx.stroke();
+  text('PRACTICE ONLY',sealX,sealY+40,17,'#ffe7a0',700,'center');
+  text('NOT A CASH RECEIPT',sealX,sealY+61,13,'#ffe7a0',600,'center');
+  ctx.restore();
   const url=canvas.toDataURL('image/png');
   const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
   return new Blob([bytes],{type:'image/png'});
@@ -157,12 +181,8 @@ function SlipActions({round}){
     try{
       const blob=slipImage(round),name='StarPlayers-'+round.market+'-'+round.id+'.png';
       const objectUrl=URL.createObjectURL(blob);setPreview(objectUrl);
-      const file=typeof File==='function'?new File([blob],name,{type:'image/png'}):null;
-      if(file&&navigator.share&&navigator.canShare?.({files:[file]})){
-        try{await navigator.share({files:[file]});return;}catch(e){if(e.name==='AbortError')return;}
-      }
       const a=document.createElement('a');a.href=objectUrl;a.download=name;document.body.append(a);a.click();a.remove();
-      setFeedback('If the image does not download, open the preview and save it from your browser.');
+      setFeedback('PNG download requested. If it does not start, open the image below to save it.');
     }catch(e){setFeedback('Image unavailable. Please try again.');}
   }
   async function share(){
@@ -171,7 +191,7 @@ function SlipActions({round}){
     try{if(navigator.share){await navigator.share({title:'StarPlayers practice selections',text:'Review these practice selections before confirming.',url});return;}}catch(e){if(e.name==='AbortError')return;}
     try{await navigator.clipboard.writeText(url);setFeedback('Link copied.');}catch{setFeedback('Copy the link below.');}
   }
-  return <><div className="mp-slip-actions"><button type="button" onClick={save}>Save image (PNG)</button>{url&&<button type="button" onClick={share}>Share latest selections</button>}</div>{preview&&<a className="mp-slip-preview" href={preview} target="_blank" rel="noopener noreferrer">Open image / long-press to save</a>}{showLink&&url&&<label>Share link (latest confirmation only)<input readOnly value={url} onFocus={e=>e.target.select()}/></label>}<p className="mp-muted" role="status">{feedback}</p></>;
+  return <><div className="mp-slip-actions"><button type="button" onClick={save}>Download image (PNG)</button>{url&&<button type="button" onClick={share}>Share latest selections</button>}</div>{preview&&<a className="mp-slip-preview" href={preview} target="_blank" rel="noopener noreferrer">Open image / long-press to save</a>}{showLink&&url&&<label>Share link (latest confirmation only)<input readOnly value={url} onFocus={e=>e.target.select()}/></label>}<p className="mp-muted" role="status">{feedback}</p></>;
 }
 export default function MatkaGame(){
   const loc=useLocation();
