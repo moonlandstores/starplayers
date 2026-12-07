@@ -57,3 +57,46 @@
 .mp-admin-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.mp-admin-stats>div{background:#202a3b;padding:10px;border-radius:10px;min-width:0}.mp-admin-stats small,.mp-admin-stats strong{display:block}.mp-admin-stats small{font-size:12px;color:#b6c1d1}.mp-admin-stats strong{font-size:20px;color:#f5d993;margin-top:4px}
 .mp-player-detail{border:1px solid #48556a;border-radius:10px;padding:10px;margin:8px 0}.mp-player-detail summary{cursor:pointer}.mp-player-detail .mp-entrylist{margin-top:8px}
 @media(max-width:420px){.mp-market-stack{padding:12px}.mp-market-stack .mp-times strong{font-size:12px}}
+
+/* Minimal overview: only market name, result, and admin-scheduled result times. */
+.mp-market-grid-stack{gap:10px;margin:12px 0}
+.mp-market-compact{display:grid;gap:12px;padding:14px 18px;border-radius:13px;background:linear-gradient(145deg,#202739,#141b29);border:1px solid #91754a;box-shadow:0 6px 16px #0004}
+.mp-compact-main{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:10px}
+.mp-compact-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#263143;font-size:22px}
+.mp-compact-heading{text-align:center;min-width:0}
+.mp-market-compact .mp-compact-heading h2{background:none;-webkit-text-fill-color:initial;text-shadow:none;margin:0 0 4px;color:#f1d295;font-size:clamp(18px,4.6vw,24px);font-weight:800;text-transform:uppercase;line-height:1.2}
+.mp-compact-result{font-size:clamp(20px,5.5vw,26px);font-weight:800;letter-spacing:1px;color:#facc15;font-variant-numeric:tabular-nums;line-height:1.2}
+.mp-compact-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid #465064;padding-top:10px;text-align:center;font-size:13px;color:#b6c1d1;line-height:1.35}
+.mp-compact-times strong{color:#f1d295;font-weight:700;white-space:nowrap}
+@media(max-width:420px){.mp-market-compact{padding:11px 10px;gap:9px}.mp-compact-main{grid-template-columns:30px minmax(0,1fr) 30px;gap:5px}.mp-compact-icon{width:30px;height:30px;font-size:18px}.mp-compact-times{font-size:12px;gap:4px;padding-top:8px}}
+@media(max-width:340px){.mp-compact-times strong{display:block}}
+
+
+/* Market title only: a soft travelling metallic gold highlight. */
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .mp-market-compact .mp-compact-heading h2 {
+    background-image: linear-gradient(110deg, #d9a949 0%, #f3cc70 35%, #fff5d1 48%, #ffe598 53%, #e5b454 66%, #d9a949 100%);
+    background-size: 250% 100%;
+    background-position: 100% 50%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: #f1d295;
+    animation: mp-market-gold-sweep 3.2s linear infinite;
+  }
+  .mp-market-grid-stack .mp-market-compact:nth-child(2) .mp-compact-heading h2 {
+    animation-delay: -1.6s;
+  }
+}
+@keyframes mp-market-gold-sweep {
+  from { background-position: 100% 50%; }
+  to { background-position: -66.6667% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-market-compact .mp-compact-heading h2 {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: #f1d295;
+  }
+}

@@ -113,6 +113,23 @@ export function RoundTimes({round,now=round?.serverNow??Date.now()}){
   const open=round?.openPublishedAt||(round?.closeAvailableAt?round.closeAvailableAt-7200000:null);
   return <div className="mp-times"><div><small>Open result (IST)</small><strong>{timeIST(open||round?.scheduledOpenAt)}</strong><small>{open?'Published':round?.scheduledOpenAt?'Scheduled':'Set by admin'}</small></div><div><small>Close result (IST)</small><strong>{timeIST(round?.publishedAt||Math.max(round?.scheduledCloseAt||0,round?.closeAvailableAt||0))}</strong><small>{round?.publishedAt?'Published':round?.closeAvailableAt?'Earliest / scheduled':round?.scheduledCloseAt?'Scheduled':'Set by admin'}</small></div></div>;
 }
+// Market overview only: detailed schedule remains available in the round and admin views.
+function compactMarketResult(result){
+  const open=result?.OPEN_PANNA??'XXX';
+  const close=result?.CLOSE_PANNA??'XXX';
+  const jodi=result?.JODI??(result?.OPEN!=null?`${result.OPEN}X`:'XX');
+  return `${open}-${jodi}-${close}`;
+}
+function compactMarketTime(value){
+  if(!Number.isFinite(value)||value<=0)return 'Not scheduled';
+  return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:true}).format(value).toUpperCase();
+}
+function CompactMarketCard({marketKey,name,round}){
+  return <Link className="mp-market-link mp-market-compact" to={'/matka/'+marketKey} aria-label={`View ${name}`}>
+    <div className="mp-compact-main"><span className="mp-compact-icon" aria-hidden="true">🗓️</span><div className="mp-compact-heading"><h2>{name}</h2><div className="mp-compact-result">{compactMarketResult(round?.result)}</div></div></div>
+    <div className="mp-compact-times"><span>Open Time: <strong>{compactMarketTime(round?.scheduledOpenAt)}</strong></span><span>Close Time: <strong>{compactMarketTime(round?.scheduledCloseAt)}</strong></span></div>
+  </Link>;
+}
 function SlipActions({round}){
   const [preview,setPreview]=useState(null),[feedback,setFeedback]=useState(''),[showLink,setShowLink]=useState(false);
   const url=makePracticeLink(location.origin,round);
@@ -235,7 +252,7 @@ export default function MatkaGame(){
           {history.length?history.map(r=><article className="mp-history" key={r.id}><strong>{marketNames[r.market]} · {day(r.createdAt)}</strong><ResultLine result={r.result}/><Entries entries={(r.predictions||[]).filter(p=>!date||day(p.at||r.createdAt)===date)}/></article>):<p>No matching predictions.</p>}
         </section>
       ) : !market ? (
-        <div className="mp-market-grid mp-market-grid-stack">{Object.entries(marketNames).map(([k,n])=>{const r=data?.markets.find(m=>m.market===k)?.round;return <Link key={k} className="mp-market-link mp-market-stack" to={'/matka/'+k}><div className="mp-market-top"><div><span className="mp-market-status">{roundStatus(r,now)}</span><h2>{n}</h2></div><span className="mp-market-icon" aria-hidden="true">🗓️</span></div><ResultLine result={r?.result}/><RoundTimes round={r} now={now}/><span className="mp-market-cta">Open market →</span></Link>})}</div>
+        <div className="mp-market-grid mp-market-grid-stack">{Object.entries(marketNames).map(([k,n])=><CompactMarketCard key={k} marketKey={k} name={n} round={data?.markets.find(m=>m.market===k)?.round}/>)}</div>
       ) : (
         <>
           <section className="mp-card">
