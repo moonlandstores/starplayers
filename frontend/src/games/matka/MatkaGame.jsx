@@ -94,7 +94,7 @@ const timeIST=value=>value?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolka
 const openTypes=['OPEN','OPEN_PANNA','JODI'];
 const closeTypes=['CLOSE','CLOSE_PANNA'];
 function allowedTypes(round,now){
-  if(!round||round.state!=='open')return [];
+  if(!Number.isFinite(now)||!round||round.state!=='open')return [];
   if(!round.startsAt)return Object.keys(predictionNames);
   if(now<round.startsAt)return [];
   return [...(now<round.openCutoffAt&&!round.result?.OPEN_PANNA?openTypes:[]),...(now<round.closeCutoffAt&&!round.result?.CLOSE_PANNA?closeTypes:[])];
@@ -102,6 +102,7 @@ function allowedTypes(round,now){
 function roundStatus(round,now){
   if(!round)return 'No round';
   if(round.state==='published')return 'Completed';
+  if(!Number.isFinite(now))return 'Checking schedule';
   if(round.startsAt&&now<round.startsAt)return 'Upcoming';
   const available=allowedTypes(round,now);
   if(available.includes('OPEN'))return 'Open & Close available';
@@ -187,14 +188,24 @@ export default function MatkaGame(){
     const socket=io({withCredentials:true,reconnection:true});
     socket.on('connect',()=>socket.emit('matka:watch'));
     socket.on('matka:updated',tick);
+    const onVisible=()=>{if(document.visibilityState==='visible')tick();};
+    document.addEventListener('visibilitychange',onVisible);
+    window.addEventListener('online',tick);
     tick();
     const timer=setInterval(tick,15000);
-    return()=>{live=false;clearInterval(timer);socket.removeAllListeners();socket.disconnect();};
+    return()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('online',tick);socket.removeAllListeners();socket.disconnect();};
   },[]);
 
   const round=data?.markets.find(m=>m.market===market)?.round;
-  const [now,setNow]=useState(Date.now());
-  useEffect(()=>{const offset=(data?.markets.find(m=>m.round)?.round?.serverNow??Date.now())-Date.now();const tick=()=>setNow(Date.now()+offset);tick();const t=setInterval(tick,1000);return()=>clearInterval(t);},[data]);
+  // Use the server epoch plus monotonic elapsed time, never the device wall clock.
+  const [now,setNow]=useState(null);
+  useEffect(()=>{
+    const serverNow=data?.markets.find(m=>Number.isFinite(m.round?.serverNow))?.round.serverNow;
+    if(!Number.isFinite(serverNow)){setNow(null);return;}
+    const receivedAt=performance.now();
+    const tick=()=>setNow(serverNow+Math.max(0,performance.now()-receivedAt));
+    tick();const t=setInterval(tick,250);return()=>clearInterval(t);
+  },[data]);
   const available=allowedTypes(round,now);
   const draftOpen=selected.every(p=>available.includes(p.type));
   useEffect(()=>{if(available.length&&!available.includes(type)){setType(available[0]);setFilter('');}},[available.join(','),type]);
