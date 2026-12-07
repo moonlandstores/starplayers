@@ -1,12 +1,17 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {HOP_MS,ludoSound} from './ludoSound';
 import LudoBoard from './LudoBoard';
+import { onlineBoardView } from './onlineBoardView.js';
 import PlayerPanel from './PlayerPanel';
 import './Ludo.css';
 
 const COLORS = ['red', 'green', 'blue', 'yellow'];
 
-export default function LudoScreen({
+export default function LudoScreen(props) {
+  return <LudoScreenContent {...onlineBoardView(props)} />;
+}
+
+function LudoScreenContent({
   players = [], pawns = [], turn = 'blue', rollingColor = null,
   canRoll = false, canRollColor = null, onRoll, onPawnClick, movableIds = [],
   movingPawnId = null, winner = null, onExit, winAmount = null, balance = null,

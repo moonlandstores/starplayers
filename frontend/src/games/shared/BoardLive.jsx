@@ -411,7 +411,7 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
           .map((p) => p.name)
           .join(', ');
 
-  if(game==='ludo' && !done) return <LudoScreen animateMoves players={ludoPlayers} pawns={r.pawns} turn={r.turn}
+  if(game==='ludo' && !done) return <LudoScreen perspectiveColor={r.mode === 'online' ? r.meColor : null} animateMoves players={ludoPlayers} pawns={r.pawns} turn={r.turn}
     canRoll={myTurn&&r.phase==='roll'} canRollColor={r.meColor} onRoll={()=>action('roll')}
     onPawnClick={p=>action('move',{pawnId:p.id})} movableIds={movableIds} winner={r.winner}
     onExit={leave} modeLabel={r.mode==='friends'?'Online Friends':'Live Online'} turnDeadline={r.turnDeadline} status={r.status}/>;
@@ -426,6 +426,7 @@ export default function BoardLive({ game, count, size = 100, mode, onBack, Snake
       </section>
       {game === 'ludo' ? (
         <LudoScreen animateMoves
+          perspectiveColor={r.mode === 'online' ? r.meColor : null}
           players={ludoPlayers}
           pawns={r.pawns}
           turn={r.turn}
@@ -540,6 +541,8 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[card,setCard]=useState('');
   const base=setup?'/play/board':'/cash/board';
   const [acceptedRoomCode,setAcceptedRoomCode]=useState(null);
+  const [discardPrompt,setDiscardPrompt]=useState(false);
+  const [savePrompt,setSavePrompt]=useState(false);
   const firstRead=useRef(true);
   const playSocket=useRef(null), socketReady=useRef(false), latestRoom=useRef(null);
   const acceptRoom=useCallback((next,initial=false)=>{
@@ -596,6 +599,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   useEffect(()=>{refreshWallet();},[room?.code,room?.stage,refreshWallet]);
   const r=closed(room)&&(room.code===dismissed||room.gameType!==game)?null:room;
   const feePercent=r?.feePercent??rates?.[game]?.[count];
+  const localPractice=Boolean(setup&&game==='ludo'&&r?.mode==='pass'&&r.isHost);
   const stake=/^\d+(\.\d{1,2})?$/.test(entry)?Math.round(Number(entry)*100):0;
   const canEnter=ready&&!busy&&stake>0&&stake<=10000000&&Number.isInteger(feePercent)&&balance!==null&&balance>=stake*(mode==='pass'?count:1);
   async function send(action,fields={}){
@@ -620,7 +624,8 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       }
       if(!result)result=await api(base+'/command',request);
       retry.current=null;
-      if(alive.current){if(result.room && (action==='create'||action==='join'))setAcceptedRoomCode(result.room.code);acceptRoom(result.room);setCard('');setDismissed(null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
+      if(alive.current){if(result.room && ['create','join','resumeLocal'].includes(action))setAcceptedRoomCode(result.room.code);acceptRoom(result.room);setCard('');setDismissed(action==='discardLocal'?result.room?.code:null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
+      return true;
     }catch(e){
       if(e.status>=400 && e.status<500)retry.current=null;
       if(alive.current)setError(e.message);
@@ -639,12 +644,15 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     <p>Available balance · {balance===null?'Syncing…':rupees(balance)}</p></>;
   // A previously active practice table is not the newly selected match.
   // Require an explicit resume; never silently replace the selected setup.
-  if(setup&&game==='ludo'&&r&&!closed(r)&&r.gameType===game&&acceptedRoomCode!==r.code)return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
+  if(setup&&game==='ludo'&&r&&!closed(r)&&r.gameType===game&&(acceptedRoomCode!==r.code||r.stage==='paused'))return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
     <h2 className="ludo-lobby-title">Existing Match</h2>
     <p>Previous match: {({pass:'Local Friends',friends:'Online Friends',online:'Play Online',bots:'Bots'})[r.mode]||'Ludo'} · {r.count} players · {rupees(r.stakePaise)} entry each</p>
     <p>Your new selection: {count} players · {rupees(stake)} per seat. No new entry has been deducted.</p>
-    <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>setAcceptedRoomCode(r.code)}>Resume Previous Match</button>
-    <button className="ludo-back-button" onClick={onBack}>Back to Lobby</button>
+    {r.stage==='paused'&&<p>Saved match · Your board is paused.</p>}
+    <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>r.stage==='paused'?act('resumeLocal'):setAcceptedRoomCode(r.code)}>Resume Previous Match</button>
+    {localPractice&&(!discardPrompt?<button className="ludo-play-button" disabled={busy||!ready} onClick={()=>setDiscardPrompt(true)}>New Match</button>:<div className="ludo-payout"><p>Discard the previous local practice match? Its play credits will be refunded. Confirm the new entry separately.</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act('discardLocal'))setDiscardPrompt(false);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setDiscardPrompt(false)}>Cancel</button></div>)}
+    {error&&<p role="alert">{error}</p>}
+    <button className="ludo-back-button" disabled={busy} onClick={onBack}>Back to Lobby</button>
   </section></div>;
   if(!r&&setup){
     const joining=mode==='friends'&&Boolean(code);
@@ -687,14 +695,14 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     <button className="ludo-back-button" disabled={busy||!ready} onClick={()=>act('leave')}>Cancel &amp; Refund</button>
   </section></div>;
   const winner=r.players.find(p=>p.color===r.settlement?.winnerColor);
-  if(game==='ludo'&&r.stage==='playing') return <LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
+  if(game==='ludo'&&r.stage==='playing') return <><LudoScreen perspectiveColor={r.mode === 'online' ? r.meColor : null} players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
       canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
       movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
-      onExit={()=>{if(window.confirm('Return to lobby? This match stays active and can be resumed.'))onBack();}} winner={r.winner} animateMoves turnDeadline={r.turnDeadline||r.dueAt}
+      onExit={()=>{if(localPractice){setSavePrompt(true);return;}if(window.confirm('Return to lobby? This match stays active and can be resumed.'))onBack();}} winner={r.winner} animateMoves turnDeadline={r.turnDeadline||r.dueAt}
       modeLabel={({pass:'Local Friends',friends:'Online Friends',online:'Live Online',bots:'vs Bots'})[r.mode]||'Ludo'}
       balance={balance==null?null:balance/100} winAmount={(r.stakePaise*r.count-Math.floor(r.stakePaise*r.count*r.feePercent/100))/100}
       matchInfo={'Entry '+rupees(r.stakePaise)+' · Fee '+r.feePercent+'%'+(error?' · '+error:!ready?' · Reconnecting…':'')}
-      status={r.status}/>;
+      status={r.status}/>{savePrompt&&localPractice&&<div className="ludo-end-modal ludo-exit-modal" role="dialog" aria-modal="true" aria-label="Save local match"><div className="ludo-end-card ludo-exit-card"><h2>Save &amp; Exit?</h2><p className="ludo-end-sub">Pause this practice match and continue later from the same board.</p>{error&&<p role="alert">{error}</p>}<div className="ludo-exit-actions"><button className="ludo-play-button ludo-play-secondary" disabled={busy} onClick={()=>setSavePrompt(false)}>Continue Playing</button><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act('pauseLocal')){setSavePrompt(false);onBack();}}}>Save &amp; Exit</button></div></div></div>}</>;
   return <div className="bl-match"><section className="bl-card">{info}
     <p>Entry {rupees(r.stakePaise)} · Fee {r.feePercent}%</p>
     <p>{r.players.map(p=>p.name+(p.computer?' (computer)':p.color===me?' (you)':'')).join(' · ')}</p>
@@ -707,7 +715,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       <button onClick={()=>{if(setup){onBack();return;}setDismissed(r.code);setError('');}}>Choose next match</button></>}
     <button onClick={onBack}>{closed(r)?'Lobby':'Back to lobby · resume later'}</button>
     </section>
-    {(r.stage==='playing'||(game==='ludo'&&r.stage==='finished'))&&(game==='ludo'?<LudoScreen players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
+    {(r.stage==='playing'||(game==='ludo'&&r.stage==='finished'))&&(game==='ludo'?<LudoScreen perspectiveColor={r.mode === 'online' ? r.meColor : null} players={r.players} pawns={r.pawns} turn={turn} canRollColor={me}
       canRoll={myTurn&&r.phase==='roll'} onRoll={()=>act('roll')} onPawnClick={p=>act('move',{pawnId:p.id})}
       movableIds={myTurn&&r.phase==='select'?legalPawns(r.pawns,me,r.dice).map(p=>p.id):[]}
       onExit={onBack} winner={r.winner} animateMoves modeLabel={setup?'Play balance':'Paid match'} status={r.status}/>:

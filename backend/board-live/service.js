@@ -82,7 +82,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     r.revision++;
     t.set(roomPath(r.code),r);
     const timer=prefix+'Timers/'+r.code;
-    if(terminal(r)) t.delete(timer);
+    if(terminal(r)||r.stage==='paused') t.delete(timer);
     else t.set(timer,{code:r.code,priority:-r.dueAt});
     return r;
   }
@@ -150,7 +150,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
   async function advance(code) {
     return publish(await transaction(async t=>{
       const r=await t.get(roomPath(code));
-      if(!r||terminal(r)||Date.now()<r.dueAt)return r;
+      if(!r||terminal(r)||r.stage==='paused'||Date.now()<r.dueAt)return r;
       return save(t,await next(t,r));
     }));
   }
@@ -159,7 +159,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     if(!m)return null;
     const r=await store.get(roomPath(m.code));
     if(!r || !r.players.some(p=>!p.computer&&p.id===uid))return null;
-    return !terminal(r)&&Date.now()>=r.dueAt?advance(r.code):r;
+    return !terminal(r)&&r.stage!=='paused'&&Date.now()>=r.dueAt?advance(r.code):r;
   }
   async function command(u,b) {
     if(!b||!['ludo','snake'].includes(b.game)||typeof b.requestId!=='string'||
@@ -230,7 +230,17 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
       }else{
         r=active;
         if(!r||r.code!==b.code||r.gameType!==b.game||terminal(r)||r.revision!==b.revision)throw fail(409,'Refresh match state');
-        if(b.action==='leave'&&r.stage==='waiting'){
+        if(['pauseLocal','resumeLocal','discardLocal'].includes(b.action)){
+          if(!playOnly||r.gameType!=='ludo'||r.mode!=='pass'||r.host!==u.id||!['playing','paused'].includes(r.stage))throw fail(409,'Only your local practice match can be saved or discarded.');
+          if(b.action==='pauseLocal'){
+            if(r.stage!=='paused')r={...r,stage:'paused',pausedAt:Date.now(),dueAt:null,turnDeadline:null};
+          }else if(b.action==='resumeLocal'){
+            if(r.stage!=='paused')throw fail(409,'Match is already running');
+            r=schedule({...r,stage:'playing',pausedAt:null});
+          }else{
+            r=await settle(t,{...r,stage:'cancelled',status:'Local practice match discarded. Play credits refunded.'},null);
+          }
+        }else if(b.action==='leave'&&r.stage==='waiting'){
           r={...r,stage:'cancelled',status:'Waiting table closed. Entries refunded.'};
           r=await settle(t,r,null);
         }else{

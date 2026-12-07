@@ -695,6 +695,7 @@ function PracticeLudoGame({ onExit }) {
   return (
     <>
       <LudoScreen
+        perspectiveColor={game.mode === 'online' ? game.meColor : null}
         players={game.players}
         turnDeadline={isLive ? game.turnDeadline : localDeadline}
         pawns={game.pawns}
