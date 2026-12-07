@@ -188,6 +188,8 @@ function PracticeLudoGame({ onExit }) {
     (room, fallbackMode) => {
       if (!room) return;
       const prev = gameRef.current;
+      // A stale network response must not replace an active local game.
+      if (prev.stage !== 'lobby' && ['pass', 'bots'].includes(prev.mode)) return;
       if (
         room.code && prev.roomCode === room.code && prev.stage !== 'lobby' &&
         Number.isFinite(room.revision) && Number.isFinite(prev.revision) &&

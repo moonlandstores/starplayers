@@ -113,3 +113,16 @@
     text-shadow: 0 0 6px rgba(255, 174, 25, .4);
   }
 }
+
+/* Compact market card: centered title and white result, preserving the gold shine. */
+.mp-market-compact { padding: 15px 18px 12px; gap: 12px; }
+.mp-market-compact .mp-compact-main { grid-template-columns: 40px minmax(0,1fr) 40px; align-items: center; gap: 12px; }
+.mp-market-compact .mp-compact-heading { grid-column: 2; display: grid; justify-items: center; align-content: center; gap: 5px; text-align: center; min-width: 0; }
+.mp-market-compact .mp-compact-heading h2 { margin: 0; line-height: 1.16; font-size: clamp(18px, 4.4vw, 25px); }
+.mp-market-compact .mp-compact-result { color: #fff; -webkit-text-fill-color: #fff; background: none; text-shadow: none; font-size: clamp(19px, 5vw, 25px); line-height: 1.25; letter-spacing: .065em; font-weight: 750; white-space: nowrap; text-align: center; }
+.mp-market-compact .mp-compact-times { align-items: baseline; font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) {
+  .mp-market-compact { padding: 12px 10px 10px; gap: 10px; }
+  .mp-market-compact .mp-compact-main { grid-template-columns: 30px minmax(0,1fr) 30px; gap: 6px; }
+  .mp-market-compact .mp-compact-heading { gap: 4px; }
+}

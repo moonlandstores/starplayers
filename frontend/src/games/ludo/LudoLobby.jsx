@@ -35,9 +35,11 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
               <button
                 className="ludo-option"
                 key={value}
+                disabled={starting || liveBusy}
                 aria-pressed={mode === value}
                 onClick={() => {
                   setMode(value);
+                  if (value === 'pass' || value === 'bots') setResumeRoom(null);
                   setRoomCode('');
                   setError('');
                   setNotice('');
@@ -129,7 +131,7 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
 
 
 
-          {resumeRoom && <div className="ludo-payout"><strong>Existing online match</strong><p>Resume your previous match or leave it before starting another.</p><button className="ludo-option" onClick={()=>applyServerRoom(resumeRoom,mode)}>Resume match</button> <button className="ludo-option" disabled={liveBusy} onClick={async()=>{const result=await runBoardCmd('leave',{code:resumeRoom.code,revision:resumeRoom.revision});if(result){setResumeRoom(null);setRoomCode('');}}}>Leave match</button></div>}
+          {(mode==='online'||mode==='friends') && resumeRoom && <div className="ludo-payout"><strong>Existing online match</strong><p>Resume your previous match or leave it before starting another.</p><button className="ludo-option" onClick={()=>applyServerRoom(resumeRoom,mode)}>Resume match</button> <button className="ludo-option" disabled={liveBusy} onClick={async()=>{const result=await runBoardCmd('leave',{code:resumeRoom.code,revision:resumeRoom.revision});if(result){setResumeRoom(null);setRoomCode('');}}}>Leave match</button></div>}
           {error && <p className="ludo-lobby-error">{error}</p>}
 
           <button
@@ -137,7 +139,7 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
             type="button"
             disabled={
               starting ||
-              Boolean(resumeRoom) ||
+              ((mode==='online'||mode==='friends') && Boolean(resumeRoom)) ||
               (mode==='friends' && roomCode && !/^\d{5}$/.test(roomCode)) ||
               liveBusy ||
               (entryFee > 0 && feeConfig.rate == null) ||

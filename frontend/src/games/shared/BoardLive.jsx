@@ -539,6 +539,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const [rates,setRates]=useState(null),[balance,setBalance]=useState(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[card,setCard]=useState('');
   const base=setup?'/play/board':'/cash/board';
+  const [acceptedRoomCode,setAcceptedRoomCode]=useState(null);
   const firstRead=useRef(true);
   const playSocket=useRef(null), socketReady=useRef(false), latestRoom=useRef(null);
   const acceptRoom=useCallback((next,initial=false)=>{
@@ -619,7 +620,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       }
       if(!result)result=await api(base+'/command',request);
       retry.current=null;
-      if(alive.current){acceptRoom(result.room);setCard('');setDismissed(null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
+      if(alive.current){if(result.room && (action==='create'||action==='join'))setAcceptedRoomCode(result.room.code);acceptRoom(result.room);setCard('');setDismissed(null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
     }catch(e){
       if(e.status>=400 && e.status<500)retry.current=null;
       if(alive.current)setError(e.message);
@@ -636,6 +637,15 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const info=<>{!ready&&<p role="status">Connecting to match…</p>}
     {error&&<p role="alert">{error}</p>}
     <p>Available balance · {balance===null?'Syncing…':rupees(balance)}</p></>;
+  // A previously active practice table is not the newly selected match.
+  // Require an explicit resume; never silently replace the selected setup.
+  if(setup&&game==='ludo'&&r&&!closed(r)&&r.gameType===game&&acceptedRoomCode!==r.code)return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
+    <h2 className="ludo-lobby-title">Existing Match</h2>
+    <p>Previous match: {({pass:'Local Friends',friends:'Online Friends',online:'Play Online',bots:'Bots'})[r.mode]||'Ludo'} · {r.count} players · {rupees(r.stakePaise)} entry each</p>
+    <p>Your new selection: {count} players · {rupees(stake)} per seat. No new entry has been deducted.</p>
+    <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>setAcceptedRoomCode(r.code)}>Resume Previous Match</button>
+    <button className="ludo-back-button" onClick={onBack}>Back to Lobby</button>
+  </section></div>;
   if(!r&&setup){
     const joining=mode==='friends'&&Boolean(code);
     const validCode=!joining||/^\d{5}$/.test(code)||/^[A-F0-9]{24}$/.test(code);
