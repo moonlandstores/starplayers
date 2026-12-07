@@ -339,7 +339,7 @@ function Proofs({ s, seen }) {
       {r ? (
         <>
           <label>
-            Pichli 30 udaanein
+            Pichli 50 udaanein
             <select
               value={String(r.id)}
               onChange={(e) => {
@@ -478,13 +478,10 @@ export default function PatangGame({ onExit }) {
     return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',load);};
   },[]);
   const [audio] = useState(createPatangAudio);
-  const [cachedRounds] = useState(() => {
-    try {
-      const rows = JSON.parse(localStorage.getItem("patang-public-history") || "[]");
-      return Array.isArray(rows) ? rows.slice(0,30).filter(r => Number.isSafeInteger(r?.id) && Number.isFinite(r.x)) : [];
-    } catch { return []; }
-  });
-  const savedRound = useRef(null);
+  // Public results are supplied by the server; do not persist a second copy.
+  useEffect(() => {
+    try { localStorage.removeItem("patang-public-history"); } catch { /* Storage may be unavailable. */ }
+  }, []);
 
   const [s, set] = useState(null),
     [online, net] = useState(false),
@@ -514,13 +511,6 @@ export default function PatangGame({ onExit }) {
           ((v.revision ?? 0) === (prev.revision ?? 0) &&
           (v.now < prev.now || (v.now === prev.now && n <= applied.current))))) return false;
       if (!v.personal) v.personal = prev?.personal || [];
-      const newest = v.history?.[0]?.id;
-      if (newest != null && newest !== savedRound.current) {
-        savedRound.current = newest;
-        try {
-          localStorage.setItem("patang-public-history", JSON.stringify(v.history.slice(0,30).map(({id,x}) => ({id,x}))));
-        } catch { /* Storage can be unavailable in private browsing. */ }
-      }
       if (prev?.id === v.id && prev.phase === "cut" && v.phase !== "cut") {
         v = {...v, phase:"cut", crash:prev.crash, nextRoundAt:prev.nextRoundAt, history:prev.history};
       }
@@ -717,7 +707,7 @@ export default function PatangGame({ onExit }) {
           <section className="pu-main">
             <div className="pu-history">
               <div>
-                {s.history.slice(0, 30).map((r) => (
+                {s.history.slice(0, 50).map((r) => (
                   <span className={tint(r.x)} key={r.id}>
                     {r.x.toFixed(2)}x
                   </span>
@@ -741,9 +731,6 @@ export default function PatangGame({ onExit }) {
         </div>
       ) : (
         <section aria-label="Pichli udaanein">
-          {cachedRounds.length > 0 && <div className="pu-history"><div>
-            {cachedRounds.slice(0,30).map(r => <span key={r.id} className={tint(r.x)}>{r.x.toFixed(2)}x</span>)}
-          </div></div>}
           <p className="pu-empty">Live udaan se jud rahe hain…</p>
         </section>
       )}

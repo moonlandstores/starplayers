@@ -11,7 +11,8 @@ const {
 const WAIT = 6000,
   CUT = 3000,
   CAP = 1000,
-  LIMIT = 160;
+  LIMIT = 160,
+  HISTORY_LIMIT = 50;
 const hash = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const money = (n) => Math.round(n * 100) / 100;
 const fail = (status, message) => {
@@ -80,13 +81,20 @@ function createEngine(
   let initialized = false;
   async function init() {
     if (initialized) return;
-    if (await store.get(STATE)) {
+    const existing = await store.get(STATE);
+    if (existing && (existing.history || []).length <= HISTORY_LIMIT) {
       initialized = true;
       return;
     }
     await store.tx(async (t) => {
-      if (!(await t.get(STATE)))
-        t.set(STATE, {
+      const current = await t.get(STATE);
+      if (current) {
+        if ((current.history || []).length > HISTORY_LIMIT) {
+          t.set(STATE, { ...current, history: current.history.slice(0, HISTORY_LIMIT) });
+        }
+        return;
+      }
+      t.set(STATE, {
           live: makeRound(1),
           next: makeRound(2),
           start: clock() + WAIT,
@@ -378,7 +386,7 @@ function createEngine(
           Object.values(v.live.bets).some((b) => b.status === "open")
         )
           return;
-        v.history = [proof(v.live), ...v.history].slice(0, 30);
+        v.history = [proof(v.live), ...v.history].slice(0, HISTORY_LIMIT);
         v.live = v.next;
         v.next = makeRound(v.live.id + 1);
         v.start = clock() + WAIT;
@@ -432,7 +440,7 @@ function createEngine(
       crash: p === "cut" ? s.live.x : null,
       history: (p === "cut" ? [proof(s.live), ...s.history] : s.history).slice(
         0,
-        30,
+        HISTORY_LIMIT,
       ),
       coins,
       revision: s.revision || 0,
