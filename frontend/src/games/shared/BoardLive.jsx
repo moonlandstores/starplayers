@@ -657,12 +657,13 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   // Require an explicit resume; never silently replace the selected setup.
   if(setup&&game==='ludo'&&r&&!closed(r)&&r.gameType===game&&(acceptedRoomCode!==r.code||r.stage==='paused'))return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
     <h2 className="ludo-lobby-title">Existing Match</h2>
-    <p>Previous match: {({pass:'Local Friends',friends:'Online Friends',online:'Play Online',bots:'Bots'})[r.mode]||'Ludo'} · {r.count} players · {rupees(r.stakePaise)} entry each</p>
-    <p>Your new selection: {count} players · {rupees(stake)} per seat. No new entry has been deducted.</p>
+    <p className="ludo-small" style={{color:'#d9e4ef',margin:'0 0 8px'}}>Virtual play · No cash value</p>
+    <p style={{margin:'8px 0'}}>Previous match: {({pass:'Local Friends',friends:'Online Friends',online:'Play Online',bots:'Bots'})[r.mode]||'Ludo'} · {r.count} players · {rupees(r.stakePaise)} entry each</p>
+    <div className="ludo-payout" style={{textAlign:'center',margin:'8px 0'}}>New selection: {count} players · {practiceEntry(stake)} per player<br/><small>No new entry charged.</small></div>
     {r.stage==='paused'&&<p>Saved match · Your board is paused.</p>}
-    <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>r.stage==='paused'?act('resumeLocal'):setAcceptedRoomCode(r.code)}>Resume Previous Match</button>
+    <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>r.stage==='paused'?act('resumeLocal'):setAcceptedRoomCode(r.code)}>Resume Match</button>
     {localPractice&&(!discardPrompt?<button className="ludo-play-button" disabled={busy||!ready} onClick={()=>setDiscardPrompt(true)}>New Match</button>:<div className="ludo-payout"><p>Discard the previous local practice match? Its play credits will be refunded. Confirm the new entry separately.</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act('discardLocal'))setDiscardPrompt(false);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setDiscardPrompt(false)}>Cancel</button></div>)}
-    {onlineRestart&&((onlineNewPrompt?.code!==r.code||onlineNewPrompt?.action!==onlineRestart)?<button className="ludo-play-button ludo-play-secondary" disabled={busy||!ready} onClick={()=>setOnlineNewPrompt({code:r.code,action:onlineRestart})}>New Match</button>:<div className="ludo-payout" role="group" aria-label="Confirm new match"><p>{onlineRestart==='forfeitOnline'?'Leave this match? Your opponent wins and your previous virtual entry will not be returned.':'Cancel the previous search? No new virtual entry will be deducted. Any previously funded waiting entry will be refunded.'}</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act(onlineRestart))setOnlineNewPrompt(null);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setOnlineNewPrompt(null)}>Cancel</button></div>)}
+    {onlineRestart&&((onlineNewPrompt?.code!==r.code||onlineNewPrompt?.action!==onlineRestart)?<button className="ludo-play-button" style={newMatchButtonStyle} disabled={busy||!ready} onClick={()=>setOnlineNewPrompt({code:r.code,action:onlineRestart})}>+ Start New Match</button>:<div className="ludo-payout" role="group" aria-label="Confirm new match"><p>{onlineRestart==='forfeitOnline'?'Leave this match? Your opponent wins and your entry will not be refunded.':'Cancel the previous search? Any reserved entry will be refunded.'}</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act(onlineRestart))setOnlineNewPrompt(null);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setOnlineNewPrompt(null)}>Cancel</button></div>)}
     {setup&&mode==='online'&&r.mode==='online'&&r.stage==='playing'&&r.count>2&&<p className="ludo-small">This multiplayer match is still active. Resume it until it finishes.</p>}
     {error&&<p role="alert">{error}</p>}
     <button className="ludo-back-button" disabled={busy} onClick={onBack}>Back to Lobby</button>
@@ -744,7 +745,8 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
 }
 
 
-const practiceEntry=paise=>paise===0?'FREE':'Rs '+(paise/100).toLocaleString('en-IN',{maximumFractionDigits:2})+' (virtual)';
+const practiceEntry=paise=>paise===0?'FREE':'Rs '+(paise/100).toLocaleString('en-IN',{maximumFractionDigits:2});
+const newMatchButtonStyle={width:'100%',minHeight:44,background:'linear-gradient(135deg,#087a54,#0b604a)',color:'#fff',border:'1px solid #64e9b0',borderRadius:10,boxShadow:'0 3px 12px rgba(29,210,146,.18)',fontWeight:800,marginTop:8};
 function PracticeMatchSearch({room,count,stake,ready,busy,balance,error,send,onBack}) {
   const [offers,setOffers]=useState([]),[listError,setListError]=useState(''),[selected,setSelected]=useState(null),[seconds,setSeconds]=useState(0);
   const stage=room?.stage||'idle', waiting=stage==='waiting', confirming=stage==='confirming';
@@ -768,20 +770,20 @@ function PracticeMatchSearch({room,count,stake,ready,busy,balance,error,send,onB
   const leave=()=>send('leave',{code:room.code,revision:room.revision});
   return <div className="ludo-lobby"><section className="ludo-lobby-card ludo-compact-lobby">
     <h2 className="ludo-lobby-title">{confirming?'Match Found':waiting?'Finding Players':stage==='cancelled'?'Search Ended':'Play Online'}</h2>
-    <p className="ludo-small">Practice only · Non-redeemable virtual credits</p>
+    <p className="ludo-small" style={{color:'#d9e4ef',margin:'0 0 8px'}}>Virtual play · No cash value</p>
     <div className="ludo-payout" style={{textAlign:'center'}}>
-      <div>{count} Players · {practiceEntry(room?.stakePaise??stake)} per player</div>
-      {(waiting||confirming)&&<><div style={{fontSize:32,fontWeight:800,color:'#ffdb69',fontVariantNumeric:'tabular-nums'}}>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')}</div><div>{confirming?'Confirm before time expires':room.players.length+' / '+count+' joined'}</div></>}
+      <div style={{fontWeight:700}}>{count} Players · Entry: {practiceEntry(room?.stakePaise??stake)} per player</div>
+      {(waiting||confirming)&&<><div style={{fontSize:32,fontWeight:800,color:'#ffdb69',fontVariantNumeric:'tabular-nums'}}>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')}</div><div>{confirming?'Confirm to start':room.players.length+' / '+count+' joined'}</div></>}
       {stage==='cancelled'&&<p>{room.status}</p>}
-      {!confirming&&<div>No virtual balance deducted until everyone confirms.</div>}
+
     </div>
-    {(waiting||confirming)&&<div className="ludo-payout">{room.players.map(p=><div key={p.color}>{p.name}{p.color===room.meColor?' (You)':''} · {confirming?(room.confirmed?.includes(p.color)?'Confirmed':'Awaiting confirmation'):'Ready to match'}</div>)}</div>}
-    {confirming?<><p>All players must accept the same entry amount. Practice fee: {room.feePercent}%. Winner: {practiceEntry(room.stakePaise*room.count-Math.floor(room.stakePaise*room.count*room.feePercent/100))}.</p><button className="ludo-play-button" disabled={busy||!ready||myConfirmed||seconds===0} onClick={()=>send('confirmOnline',{code:room.code,revision:room.revision})}>{myConfirmed?'Waiting for other players…':'Confirm Match · '+practiceEntry(room.stakePaise)}</button><button className="ludo-back-button" disabled={busy||!ready} onClick={()=>send('declineOnline',{code:room.code,revision:room.revision})}>Decline</button></>:<>
-      {(stage==='idle'||stage==='cancelled')&&<button className="ludo-play-button" disabled={busy||!ready||(stake>0&&(balance===null||balance<stake))} onClick={start}>{busy?'Searching…':'Find Match · '+practiceEntry(stake)}</button>}
-      <div className="ludo-group-label" style={{marginTop:14}}>Available players · {count} player tables</div>
-      {offers.length===0&&<p className="ludo-small">{listError||'No other waiting players right now.'}</p>}
+    {(waiting||confirming)&&<div className="ludo-payout" style={{display:'grid',gap:9,textAlign:'left'}}>{room.players.map(p=>{const confirmed=room.confirmed?.includes(p.color);return <div key={p.color} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0}}><strong style={{overflowWrap:'anywhere',minWidth:0}}>{p.name}{p.color===room.meColor?' (You)':''}</strong><span style={{fontSize:12,flexShrink:0,color:confirmed?'#83edbc':'#ffdc80'}}>{confirming?(confirmed?'✓ Ready':'Waiting'):'Joined'}</span></div>;})}</div>}
+    {confirming?<><div className="ludo-payout" style={{display:'grid',gap:6,textAlign:'left'}}><div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Winner gets</span><strong style={{color:'#83edbc'}}>Rs {((room.stakePaise*room.count-Math.floor(room.stakePaise*room.count*room.feePercent/100))/100).toLocaleString('en-IN',{maximumFractionDigits:2})}</strong></div><div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Fee</span><strong>{room.feePercent}%</strong></div></div><p className="ludo-small">Everyone must confirm before entry is charged.</p><button className="ludo-play-button" disabled={busy||!ready||myConfirmed||seconds===0} onClick={()=>send('confirmOnline',{code:room.code,revision:room.revision})}>{myConfirmed?'Waiting for others…':'Confirm Match'}</button><button className="ludo-back-button" disabled={busy||!ready} onClick={()=>send('declineOnline',{code:room.code,revision:room.revision})}>Cancel</button></>:<>
+      {(stage==='idle'||stage==='cancelled')&&<button className="ludo-play-button" disabled={busy||!ready||(stake>0&&(balance===null||balance<stake))} onClick={start}>{busy?'Searching…':'Find Match'}</button>}
+      <div className="ludo-group-label" style={{marginTop:14}}>Available Players</div>
+      {offers.length===0&&<p className="ludo-small">{listError||'No players available right now.'}</p>}
       <div style={{display:'grid',gap:8,maxHeight:220,overflowY:'auto'}}>{offers.map(o=><button className="ludo-option" type="button" key={o.code} aria-pressed={selected===o.code} disabled={busy||!canSwitch} style={{textAlign:'left',padding:10}} onClick={()=>setSelected(o.code)}><strong>{o.names.join(', ')}</strong><span style={{float:'right',color:'#ffe17a'}}>{practiceEntry(o.stakePaise)}</span><small style={{display:'block'}}>{o.seats}/{o.count} players joined · Fee {o.feePercent}%</small></button>)}</div>
-      {choice&&<><p>Request this table for {practiceEntry(choice.stakePaise)} per player? Everyone must confirm first.</p><button className="ludo-play-button" disabled={busy||!ready||!canSwitch||(choice.stakePaise>0&&(balance===null||balance<choice.stakePaise))} onClick={()=>send('switchOnline',{code:choice.code,count:choice.count,stakePaise:choice.stakePaise})}>Request Match</button></>}
+      {choice&&<><p>Entry: {practiceEntry(choice.stakePaise)} per player. Everyone must confirm.</p><button className="ludo-play-button" disabled={busy||!ready||!canSwitch||(choice.stakePaise>0&&(balance===null||balance<choice.stakePaise))} onClick={()=>send('switchOnline',{code:choice.code,count:choice.count,stakePaise:choice.stakePaise})}>Request Match</button></>}
       {waiting?<button className="ludo-back-button" disabled={busy||!ready} onClick={leave}>Cancel Search</button>:<button className="ludo-back-button" disabled={busy} onClick={onBack}>Back to Lobby</button>}
       {waiting&&!canSwitch&&<p className="ludo-small">Cancel your current search before choosing another table.</p>}
     </>}
