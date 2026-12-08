@@ -88,7 +88,8 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     t.set(roomPath(r.code),r);
     if(isSearch(r)){
       if(r.stage==='waiting')t.set(searchListing(r.code),{code:r.code,count:r.count,stakePaise:r.stakePaise,feePercent:r.feePercent,dueAt:r.dueAt,players:r.players.map(p=>({id:p.id,name:p.name}))});
-      else t.delete(searchListing(r.code));
+      // The listing is removed when the room enters confirmation, not on every roll/move.
+      else if(r.stage==='confirming'||r.stage==='cancelled')t.delete(searchListing(r.code));
     }
     const timer=prefix+'Timers/'+r.code;
     if(terminal(r)||r.stage==='paused') t.delete(timer);
@@ -236,12 +237,14 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
     return publish(await transaction(async t=>{
       const receipt=prefix+'Ops/'+u.id+'-'+b.requestId;
-      const old=await t.get(receipt);
+      // Receipt and membership are independent reads. Keep both inside the transaction.
+      const fastRead=playOnly&&b.game==='ludo'&&['roll','move'].includes(b.action);
+      const [old,preloadedMember]=fastRead?await Promise.all([t.get(receipt),t.get(member(u.id))]):[await t.get(receipt),null];
       if(old) {
         if(old.signature!==signature)throw fail(409,'Command ID already used');
         return t.get(roomPath(old.code));
       }
-      const m=await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
+      const m=fastRead?preloadedMember:await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
       let r;
       if(['searchOnline','switchOnline'].includes(b.action))r=await search(t,u,b,active,id);
       else if(['cancelOnline','forfeitOnline'].includes(b.action)){

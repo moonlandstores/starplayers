@@ -549,13 +549,17 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const firstRead=useRef(true);
   const playSocket=useRef(null), socketReady=useRef(false), latestRoom=useRef(null);
   const retiredRooms=useRef(new Set());
+  const socketEpoch=useRef(0);
+  const livePractice=Boolean(setup&&game==='ludo'&&setup.mode==='online');
   const acceptRoom=useCallback((next,initial=false)=>{
     const prev=latestRoom.current;
     if(next&&retiredRooms.current.has(next.code)){if(!prev)setReady(true);return;}
     if(next&&prev?.code===next.code&&prev.revision>next.revision)return;
+    // An ack, broadcast and fallback poll can carry the same committed revision.
+    if(livePractice&&next&&prev?.code===next.code&&prev.revision===next.revision&&prev.stage==='playing'){setReady(true);return;}
     if(initial&&setup&&firstRead.current&&closed(next))setDismissed(next.code);
     firstRead.current=false;latestRoom.current=next;setRoom(next);setReady(true);
-  },[setup]);
+  },[setup,livePractice]);
   const lock=useRef(false),version=useRef(0),alive=useRef(false),retry=useRef(null);
   const cashVersion=useRef(0);
   const refreshWallet=useCallback(async()=>{
@@ -565,27 +569,38 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   },[setup]);
   useEffect(()=>{
     alive.current=true;
-    let active=true,timer,polling=false;
+    let active=true,timer,watchTimer,polling=false,watchAttempt=0;
     const socket=setup&&game==='ludo'?io({withCredentials:true,transports:['websocket','polling'],reconnectionDelay:500,reconnectionDelayMax:4000}):null;
     playSocket.current=socket;
-    if(socket){
-      socket.on('connect',()=>socket.timeout(5000).emit('play-board:watch',(err,result)=>{
-        if(!active)return;
+    function watch(){
+      if(!active||!socket?.connected)return;
+      clearTimeout(watchTimer);
+      const attempt=++watchAttempt, epoch=socketEpoch.current, n=version.current;
+      socket.timeout(5000).emit('play-board:watch',(err,result)=>{
+        if(!active||attempt!==watchAttempt||!socket.connected)return;
         socketReady.current=!err&&Boolean(result?.ok);
-        if(socketReady.current&&!lock.current)acceptRoom(result.room,true);
-      }));
-      socket.on('disconnect',()=>{socketReady.current=false;clearTimeout(timer);poll();});
+        if(socketReady.current){
+          if(!lock.current&&(!livePractice||(epoch===socketEpoch.current&&n===version.current))){socketEpoch.current++;acceptRoom(result.room,true);}
+        }else if(livePractice&&(err||!result?.status||result.status>=500)){
+          // A transient watch failure must not leave the match on HTTP forever.
+          poll();watchTimer=setTimeout(watch,2500);
+        }
+      });
+    }
+    if(socket){
+      socket.on('connect',watch);
+      socket.on('disconnect',()=>{watchAttempt++;clearTimeout(watchTimer);socketReady.current=false;clearTimeout(timer);poll();});
       socket.on('play-board:state',result=>{
-        if(active&&result?.room)acceptRoom(result.room);
+        if(active&&result?.room){socketEpoch.current++;acceptRoom(result.room);}
       });
     }
     async function poll(){
       if(!active||polling)return;
       clearTimeout(timer);polling=true;
-      const n=version.current;
+      const n=version.current,epoch=socketEpoch.current;
       try{
         const result=await api(base+'/state');
-        if(active&&!lock.current&&n===version.current){
+        if(active&&!lock.current&&n===version.current&&(!livePractice||epoch===socketEpoch.current)){
           acceptRoom(result.room,true);
         }
       }catch(e){if(active&&n===version.current&&!socketReady.current)setReady(false);}
@@ -597,10 +612,10 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       catch{if(active)setRates(null);}
     }
     poll();config();
-    const feeTimer=setInterval(()=>{if(!document.hidden){config();refreshWallet();}},15000);
+    const feeTimer=setInterval(()=>{if(!document.hidden&&!(livePractice&&latestRoom.current?.stage==='playing')){config();refreshWallet();}},15000);
     window.addEventListener('focus',refreshWallet);
-    return ()=>{active=false;alive.current=false;version.current++;clearTimeout(timer);clearInterval(feeTimer);window.removeEventListener('focus',refreshWallet);socketReady.current=false;socket?.removeAllListeners();socket?.disconnect();if(playSocket.current===socket)playSocket.current=null;};
-  },[game,refreshWallet,base,acceptRoom,setup]);
+    return ()=>{active=false;alive.current=false;version.current++;clearTimeout(timer);clearTimeout(watchTimer);clearInterval(feeTimer);window.removeEventListener('focus',refreshWallet);socketReady.current=false;socket?.removeAllListeners();socket?.disconnect();if(playSocket.current===socket)playSocket.current=null;};
+  },[game,refreshWallet,base,acceptRoom,setup,livePractice]);
   useEffect(()=>{refreshWallet();},[room?.code,room?.stage,refreshWallet]);
   const r=closed(room)&&(room.code===dismissed||room.gameType!==game)?null:room;
   const feePercent=r?.feePercent??rates?.[game]?.[count];
@@ -614,6 +629,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   async function send(action,fields={}){
     if(lock.current||!ready)return;
     lock.current=true;version.current++;setBusy(true);setError('');
+    const before=latestRoom.current;
     const payload={game,action,...fields};
     const signature=JSON.stringify(payload);
     if(retry.current?.signature!==signature)retry.current={signature,requestId:crypto.randomUUID()};
@@ -638,7 +654,11 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
         if(result.room && ['create','join','resumeLocal','searchOnline','switchOnline'].includes(action))setAcceptedRoomCode(result.room.code);
         if(restarting){retiredRooms.current.add(result.room.code);setAcceptedRoomCode(null);setDismissed(result.room.code);acceptRoom(null);}
         else {acceptRoom(result.room);setDismissed(action==='discardLocal'?result.room?.code:null);}
-        setCard('');refreshWallet();if(setup)refreshGameWallet().catch(()=>{});
+        setCard('');
+        // Ordinary rolls and moves cannot change the practice wallet.
+        // Preserve refreshes at entry, settlement, forfeit and cancellation.
+        const ordinaryMove=livePractice&&['roll','move'].includes(action)&&before?.stage==='playing'&&result.room?.stage==='playing'&&before.code===result.room.code;
+        if(!ordinaryMove){refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
       }
       return true;
     }catch(e){
