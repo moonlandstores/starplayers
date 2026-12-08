@@ -107,7 +107,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     // A tied or cancelled match returns each funded seat's entry.
     const win=winners?.length===1?r.players.find(p=>p.color===winners[0]):null;
     if(winners?.length===1&&!win) throw fail(500,'Winner missing from board');
-    const pot=r.stakePaise*r.players.length;
+    const pot=r.stakePaise*(r.players.length+(r.departures?.length||0));
     const fee=win?Math.floor(pot*r.feePercent/100):0;
     for(const p of r.players) {
       const kind=!win?'refund':p.color===win.color?'payout':'loss';
@@ -255,10 +255,30 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
           if(!['waiting','confirming'].includes(active.stage))throw fail(409,'Match has started. Review the forfeit option.');
           r=isSearch(active)&&!active.funded?cancelSearch(active,'Search cancelled. No entry charged.'):await settle(t,{...active,stage:'cancelled',dueAt:null,status:'Waiting table closed. Practice entries refunded.'},null);
         }else{
-          if(active.stage!=='playing'||active.count!==2||active.players.length!==2)throw fail(409,'Only an active two-player online practice match can be forfeited here.');
-          const winner=active.players.find(p=>p.id!==u.id);
-          if(!winner)throw fail(409,'Opponent unavailable');
-          r=await settle(t,{...active,stage:'finished',phase:'finished',winner:winner.color,dice:null,dueAt:null,turnDeadline:null,status:winner.name+' wins by forfeit.'},[winner.color]);
+          if(active.stage!=='playing'||![2,3,4].includes(active.count)||active.players.length<2)throw fail(409,'Only an active online practice match can be forfeited here.');
+          const leaver=active.players.find(p=>p.id===u.id);
+          const remaining=active.players.filter(p=>p.id!==u.id);
+          // Preserve the existing two-seat settlement and retry behaviour.
+          if(active.count===2){
+            const winner=remaining[0];
+            r=await settle(t,{...active,stage:'finished',phase:'finished',winner:winner.color,dice:null,dueAt:null,turnDeadline:null,status:winner.name+' wins by forfeit.'},[winner.color]);
+          }else{
+            // Remove the seat from the actual engine roster, not just the UI.
+            // Its already-funded virtual entry remains in the original prize pool.
+            await adjustPlay(t,active,leaver,0,'loss');
+            t.delete(member(u.id));
+            const departures=[...(active.departures||[]),{name:leaver.name,color:leaver.color}];
+            const status=leaver.name+' left the table. Their entry stays in the prize pool.';
+            const base={...active,players:remaining,pawns:active.pawns.filter(p=>p.color!==leaver.color),departures,host:active.host===u.id?remaining.find(p=>!p.computer)?.id||remaining[0].id:active.host,status};
+            if(remaining.length===1){
+              const winner=remaining[0];
+              r=await settle(t,{...base,stage:'finished',phase:'finished',winner:winner.color,turn:winner.color,dice:null,sixes:0,dueAt:null,turnDeadline:null,status:winner.name+' wins by forfeit.'},[winner.color]);
+            }else if(active.turn===leaver.color){
+              const i=active.players.findIndex(p=>p.color===leaver.color);
+              const next=active.players[(i+1)%active.players.length];
+              r=schedule({...base,turn:next.color,phase:'roll',dice:null,sixes:0},active);
+            }else r=base; // Keep the surviving player's existing roll and deadline.
+          }
         }
       }
       else if(isSearch(active)&&['waiting','confirming'].includes(active.stage)&&['confirmOnline','declineOnline','leave'].includes(b.action))r=await confirmSearch(t,active,u,b);
