@@ -69,7 +69,28 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     }
     throw fail(503,'No invite code available. Try again.');
   }
-  async function publish(r){if(r)try{await onUpdate(r);}catch(err){console.error('Play board update:',err.message);}return r;}
+  // Short-lived RAM cache of committed virtual online states only.
+  // Never use cached state for commands, timeout decisions, debits or settlement.
+  const liveCache=new Map();
+  const cacheTTL=800,cacheLimit=1024;
+  function remember(r){
+    if(!playOnly||!r)return;
+    const now=Date.now();
+    const eligible=isSearch(r)&&r.gameType==='ludo'&&r.mode==='online'&&r.stage==='playing'&&r.funded===true;
+    const ids=new Set(eligible?r.players.filter(p=>!p.computer&&!p.departed).map(p=>p.id):[]);
+    for(const [id,entry] of liveCache){
+      if(entry.until<=now||(entry.room.code===r.code&&entry.room.revision<=r.revision&&!ids.has(id)))liveCache.delete(id);
+    }
+    if(!eligible)return;
+    for(const id of ids){
+      const old=liveCache.get(id);
+      if(old?.room.code===r.code&&old.room.revision>r.revision)continue;
+      liveCache.delete(id);
+      liveCache.set(id,{room:structuredClone(r),until:now+cacheTTL});
+    }
+    while(liveCache.size>cacheLimit)liveCache.delete(liveCache.keys().next().value);
+  }
+  async function publish(r){if(r){remember(r);try{await onUpdate(r);}catch(err){console.error('Play board update:',err.message);}}return r;}
 
   function transaction(fn) {
     return store.tx(async raw=>{
@@ -166,6 +187,9 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     }));
   }
   async function state(uid) {
+    const cached=liveCache.get(uid),now=Date.now();
+    if(cached&&cached.until>now&&cached.room.dueAt>now)return structuredClone(cached.room);
+    liveCache.delete(uid);
     const m=await store.get(member(uid));
     if(!m)return null;
     const r=await store.get(roomPath(m.code));
@@ -239,12 +263,12 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
       const receipt=prefix+'Ops/'+u.id+'-'+b.requestId;
       // Receipt and membership are independent reads. Keep both inside the transaction.
       const fastRead=playOnly&&b.game==='ludo'&&['roll','move'].includes(b.action);
-      const [old,preloadedMember]=fastRead?await Promise.all([t.get(receipt),t.get(member(u.id))]):[await t.get(receipt),null];
+      const [old,preloadedMember,preloadedRoom]=fastRead?await Promise.all([t.get(receipt),t.get(member(u.id)),t.get(roomPath(b.code))]):[await t.get(receipt),null,null];
       if(old) {
         if(old.signature!==signature)throw fail(409,'Command ID already used');
-        return t.get(roomPath(old.code));
+        return fastRead&&old.code===b.code?preloadedRoom:t.get(roomPath(old.code));
       }
-      const m=fastRead?preloadedMember:await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
+      const m=fastRead?preloadedMember:await t.get(member(u.id)),active=m&&(fastRead&&m.code===b.code?preloadedRoom:await t.get(roomPath(m.code)));
       let r;
       if(['searchOnline','switchOnline'].includes(b.action))r=await search(t,u,b,active,id);
       else if(['cancelOnline','forfeitOnline'].includes(b.action)){
