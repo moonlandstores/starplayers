@@ -1169,3 +1169,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sp-brand-star svg { animation: none; }
 }
+
+
+/* Compact account dropdown, anchored to its own header button. */
+.sp-account-menu-anchor{position:relative;flex:none;display:flex;align-items:center}
+.sp-account-menu-anchor>button{width:40px;min-height:40px;padding:0;display:grid;place-items:center;font-size:16px}
+.sp-lobby-head .sp-account-menu{position:absolute;top:calc(100% + 10px);left:0;width:190px;box-sizing:border-box;display:grid;gap:5px;padding:8px;background:#fff;border:1px solid #c6ddd5;border-radius:13px;box-shadow:0 12px 30px #052d2840;z-index:45;color:#0d3c30}
+.sp-account-menu-title{padding:4px 9px;color:#55746b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.09em}
+.sp-lobby-head .sp-account-menu button{display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:9px;border:1px solid transparent;border-radius:8px;background:#edf7f2;color:#07523d;font-size:13px;text-align:left;white-space:nowrap}
+.sp-account-menu button svg{width:18px;height:18px;flex:none}.sp-account-menu button .sp-account-chevron{margin-left:auto;font-size:20px;line-height:1}
+.sp-lobby-head .sp-account-menu button:hover,.sp-lobby-head .sp-account-menu button:focus-visible{background:#dcefe7;border-color:#91c8b4;outline:none}
+.sp-lobby-head .sp-account-menu .sp-account-logout{background:#fff3f2;color:#9f333a}.sp-lobby-head .sp-account-menu .sp-account-logout:hover{background:#ffe5e2;border-color:#e8b3b1}
+@media(max-width:480px){.sp-account-menu-anchor>button{width:34px;min-height:36px}.sp-lobby-head .sp-account-menu{top:calc(100% + 8px);width:176px}}

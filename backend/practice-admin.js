@@ -1,3 +1,4 @@
+const {notificationCounts}=require('./admin-notifications');
 const {install:installDepositAttempts,attemptPath,linkAttempt}=require('./deposit-attempts');
 const {hasAccess,reviewDeposit}=require('./access-pass');
 'use strict';
@@ -75,9 +76,9 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
   const [players,events,auditRows,c,deposits,payment]=await Promise.all([store.list('players',{limit:localReset?Number.MAX_SAFE_INTEGER:200,sort:'createdAt'}),full?store.list('practiceEvents',{limit:200,sort:'at'}):[],full?store.list('adminAudit',{limit:100,sort:'at'}):[],settings(store),store.list(cashEnabled?'cashDeposits':'testDeposits',{limit:200,sort:'at'}),full?paymentSettings(store):null]);
   const rows=await Promise.all(players.map(async u=>({...publicRow(u),gameCoins:balanceOf(await store.get(balancePath(u.id)))})));
   const withdrawals=await store.list(cashEnabled?'cashWithdrawals':'testWithdrawals',{limit:200,sort:'at'});
-  const pending=await Promise.all([cashEnabled?'cashDeposits':'testDeposits',cashEnabled?'cashWithdrawals':'testWithdrawals'].map(async collection=>store.count?store.count(collection,{field:'state',value:'pending'}):(await store.list(collection,{field:'state',value:'pending',limit:200})).length));
+  const notifications=await notificationCounts(store,cashEnabled);
   const manualAddedCount=localReset&&full?(await store.list('adminAudit',{field:'action',value:'local_free_coins_adjusted',limit:Number.MAX_SAFE_INTEGER})).filter(a=>a.actorRole==='admin'&&a.delta>0).length:0;
-  res.json({players:rows,events,audit:auditRows,settings:full?c:null,gameAvailability:c.games,cashWithdrawalsEnabled:cashEnabled,deposits,withdrawals,pending:{deposits:pending[0],withdrawals:pending[1]},manualAddedCount,payment,localUserEdit:localReset,playerManagement:full,role:role(req.player),localReset:localReset&&full,limits:{players:200,events:200,audit:100,deposits:200}});
+  res.json({players:rows,events,audit:auditRows,settings:full?c:null,gameAvailability:c.games,cashWithdrawalsEnabled:cashEnabled,deposits,withdrawals,...notifications,manualAddedCount,payment,localUserEdit:localReset,playerManagement:full,role:role(req.player),localReset:localReset&&full,limits:{players:200,events:200,audit:100,deposits:200}});
  }));
  app.post('/api/admin/deposit',staffAuth,adm,rate(40,60000),wrap(async(req,res)=>{
   const {id,decision}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(typeof id!=='string'||!/^(?:UPI|TEST)-\d{12}$/.test(id)||!['approved','rejected'].includes(decision)||decision==='rejected'&&!reason)throw fail(400,'Choose a decision and provide a rejection reason.');

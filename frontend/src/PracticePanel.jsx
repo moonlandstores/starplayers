@@ -50,8 +50,9 @@ export function AdminPanel({onLogout,onUnauthorized}){
  const showPlayers=location.pathname===adminPage('players');
  const directory=useDirectory(showPlayers?'players':null,directoryVersion);
  const refreshSeq=useRef(0);
- async function reload(preserve=false){const seq=++refreshSeq.current;const d=await api('/admin/dashboard');if(seq!==refreshSeq.current)return;setData(d);if(!preserve){setConfig(d.settings);setPayment(d.payment);}else{setConfig(v=>v??d.settings);setPayment(v=>v??d.payment);}}
- useEffect(()=>{let active=true;const error=e=>{if(active){if([401,403].includes(e.status)&&onUnauthorized)onUnauthorized();else setMessage(e.message);}};reload().catch(error);const timer=setInterval(()=>reload(true).catch(error),5000);return()=>{active=false;clearInterval(timer);refreshSeq.current++;};},[]);
+ const [liveState,setLiveState]=useState({at:0,error:false});
+ async function reload(preserve=false){const seq=++refreshSeq.current;const d=await api('/admin/dashboard');if(seq!==refreshSeq.current)return;setData(d);setLiveState({at:Date.now(),error:false});if(!preserve){setConfig(d.settings);setPayment(d.payment);}else{setConfig(v=>v??d.settings);setPayment(v=>v??d.payment);}}
+ useEffect(()=>{let active=true,running=false;const error=e=>{if(active){setLiveState(v=>({...v,error:true}));if([401,403].includes(e.status)&&onUnauthorized)onUnauthorized();}};async function tick(initial=false){if(!active||running||(!initial&&document.hidden))return;running=true;try{await reload(!initial);}catch(e){error(e);if(initial&&active)setMessage(e.message);}finally{running=false;}}tick(true);const timer=setInterval(()=>tick(),5000);const visible=()=>{if(!document.hidden)tick();};document.addEventListener('visibilitychange',visible);return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible);refreshSeq.current++;};},[]);
  async function action(fn){if(busy)return;setBusy(true);setMessage('');try{await fn();await reload();bump(v=>v+1);setMessage('Saved.');}catch(e){if(e.status===401&&onUnauthorized)onUnauthorized();else setMessage(e.message);}finally{setBusy(false);}}
  function handleScannerFile(e){
   const file=e.target.files?.[0];
@@ -78,16 +79,19 @@ export function AdminPanel({onLogout,onUnauthorized}){
  const rows=[...allPlayers.values()].filter(p=>!activeOnly||recent(p)).sort((a,b)=>sort==='old'?a.createdAt-b.createdAt:b.createdAt-a.createdAt).filter(p=>[p.id,p.email,p.name,p.phone].some(v=>String(v).toLowerCase().includes(query.toLowerCase()))),sum=k=>data.players.reduce((a,p)=>a+(p[k]||0),0);
  return <AdminLayout tabs={['overview',...tabs]} labels={{...labels,overview:'Dashboard'}} tab={tab}
    title={tab==='overview'?'Dashboard':labels[tab]||'Page unavailable'} role={superAdmin?'Super Admin':'Admin'}
-   pending={data.pending} onLogout={onLogout} onRefresh={()=>action(async()=>{})} busy={busy} message={message}>
+   pending={data.pending} pendingPartial={data.pendingPartial} liveState={liveState} onLogout={onLogout} onRefresh={()=>action(async()=>{})} busy={busy} message={message}>
    <section className="sp-panel">
    {tab==='support'&&<AdminSupport/>}
    {tab==='rewards'&&<AdminRewards/>}
    {!tab&&<p>This page is unavailable for this account. <Link to={ADMIN_ROOT}>Open dashboard</Link></p>}
-   {tab==='overview'&&<><h2>Account overview</h2><div className="sp-metrics sp-admin-metrics">{[
-     ['Recent customers',data.players.filter(p=>!p.archived).length,'players'],
-     ['Pending UTR',data.pending.deposits,'deposits'],['Pending withdrawals',data.pending.withdrawals,'withdrawals']
-   ].map(([label,value,page])=><div key={page}><Link to={adminPage(page)}>{label}</Link><strong>{format(value)}</strong></div>)}</div>
-   <p className="sp-note">Recent customers covers the latest {data.limits.players} accounts. Counts refresh every 5 seconds.</p></>}
+   {tab==='overview'&&<><div className="aw-overview-heading"><div><h2>Account overview</h2><p className="sp-note">Requests and conversations that need your attention.</p></div></div><div className="aw-metrics">{[
+     ['Recent customers',data.players.filter(p=>!p.archived).length,'players','Users in recent directory'],
+     ['Deposit Attempts',data.pending?.['deposit attempts'],'deposit attempts','Awaiting reference · unverified'],
+     ['Pending UTR',data.pending?.deposits,'deposits','Awaiting review'],
+     ['Withdrawals',data.pending?.withdrawals,'withdrawals','Pending or under review'],
+     ['Unread Support',data.pending?.support,'support','Conversations to read']
+   ].map(([label,value,page,description])=><Link className={'aw-metric'+(page!=='players'&&value>0?' aw-metric-attention':'')} key={page} to={adminPage(page)}><span className="aw-metric-label">{label}<span aria-hidden="true">↗</span></span><strong>{value==null?'—':format(value)+(data.pendingPartial?.[page]?'+':'')}</strong><small>{description}</small></Link>)}</div>
+   <p className="sp-note">Recent customers covers up to {data.limits.players} accounts. Counts update every 5 seconds while this tab is visible. A + indicates a lower bound; — means the count is unavailable.</p></>}
    {tab==='settings'&&superAdmin&&<FactoryReset/>}
  {tab==='bulk'&&superAdmin&&data.localReset?<BulkBonus onComplete={()=>reload(true)}/>:tab==='performance'||tab==='manual'?<AdminReports key={tab} kind={tab}/>:tab==='withdrawals'?<WithdrawalReview cash={data.cashWithdrawalsEnabled} rows={data.withdrawals} reload={()=>reload(true)}/>:tab==='banners'?<BannerManager/>:tab==='deposit attempts'?<DepositAttemptsDesk/>:tab==='deposits'?<UtrDesk cash={data.cashWithdrawalsEnabled} players={data.players} latest={data.deposits} busy={busy} action={action}/>:tab==='games'?<AdminGames selected={gameRoute} availability={data.gameAvailability} superAdmin={superAdmin} busy={busy} localReports={data.localUserEdit} onToggle={(game,enabled)=>action(()=>api('/admin/game-availability',{game,enabled}))}/>:tab==='players'?<><h2>Customers</h2><p>Total registered customers · {directory.loading?'…':[...allPlayers.values()].filter(p=>p.verified&&!p.archived).length}</p><p>{directory.error||(directory.loading?'Loading directory…':rows.length+' matching customers')}</p>
  <select aria-label="Sort customers" value={sort} onChange={e=>setSort(e.target.value)}><option value="new">Newest</option><option value="old">Oldest</option></select>

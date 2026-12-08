@@ -759,22 +759,21 @@ function Lobby({ player, onLogout, status, refresh }) {
   return (
     <main className="sp-lobby">
       <header className="sp-lobby-head">
-        <button aria-label="Menu" onClick={() => setMenu(!menu)}>
-          ☰
-        </button>
+        <div className="sp-account-menu-anchor" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
+          <button aria-label="Menu" aria-expanded={menu} aria-controls="sp-account-menu" onClick={() => setMenu(v=>!v)}>☰</button>
+          {menu && <div id="sp-account-menu" className="sp-lobby-menu sp-account-menu">
+            <div className="sp-account-menu-title">Account</div>
+            {status?.admin && <button onClick={() => {setMenu(false);navigate(ADMIN_ROOT);}}><span aria-hidden="true">⚙</span> Admin panel</button>}
+            <button onClick={() => {setMenu(false);navigate('/support');}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v2a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2m18 1v2a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2m0 3v2a4 4 0 0 1-4 4h-4"/></svg><span>Live Support</span><span className="sp-account-chevron" aria-hidden="true">›</span></button>
+            <button className="sp-account-logout" onClick={()=>{setMenu(false);onLogout();}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg><span>Logout</span></button>
+          </div>}
+        </div>
         <strong className="sp-brand"><span className="sp-brand-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polygon points="12.000,1.500 14.645,8.359 21.986,8.755 16.280,13.391 18.172,20.495 12.000,16.500 5.828,20.495 7.720,13.391 2.014,8.755 9.355,8.359" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></span><span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
         <button className="sp-balance" onClick={() => go('wallet')}>
           {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
         </button>
       </header>
-      {menu && (
-        <div className="sp-lobby-menu">
-          {status?.admin && <button onClick={() => navigate(ADMIN_ROOT)}>Admin panel</button>}
-          <button onClick={() => go('profile')}>My profile</button>
-          <button onClick={() => {setMenu(false);navigate('/support');}}><span aria-hidden="true">☏</span> Live Support</button>
-          <button onClick={onLogout}>Logout</button>
-        </div>
-      )}
+
       <div className="sp-lobby-content">
         {page==='wallet' && notice && !unlocked && <p role="status" className="sp-message">{notice}</p>}
         {['home', 'games'].includes(page) ? (
