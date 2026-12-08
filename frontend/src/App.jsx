@@ -7,6 +7,7 @@ import './App.css';
 import './games/patang/tile.css';
 import { PracticePanel } from './PracticePanel.jsx';
 const AdminPortal = lazy(() => import('./AdminPortal.jsx'));
+const UserSupport = lazy(() => import('./support/Support.jsx').then(m => ({default:m.UserSupport}))); 
 import { defaultBanners, bannerSrc } from './BannerManager.jsx';
 import { syncGrants } from './practice';
 import { connectSocket, disconnectSocket } from './socket.js';
@@ -770,6 +771,7 @@ function Lobby({ player, onLogout, status, refresh }) {
         <div className="sp-lobby-menu">
           {status?.admin && <button onClick={() => navigate(ADMIN_ROOT)}>Admin panel</button>}
           <button onClick={() => go('profile')}>My profile</button>
+          <button onClick={() => {setMenu(false);navigate('/support');}}><span aria-hidden="true">☏</span> Live Support</button>
           <button onClick={onLogout}>Logout</button>
         </div>
       )}
@@ -1037,6 +1039,7 @@ function Shell() {
     <Routes>
       <Route path="/reset" element={<AuthPage key="reset" reset onLogin={login} />} />
       <Route path="/password" element={<PasswordPage player={player} onLogout={logout} />} />
+      <Route path="/support" element={player ? <Suspense fallback={<Opening />}><UserSupport key={player._id} /></Suspense> : <Navigate to="/login" replace />} />
       <Route
         path="/"
         element={player ? <Lobby player={player} onLogout={logout} status={status} refresh={refresh} /> : <GuestLobby />}

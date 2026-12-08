@@ -378,8 +378,9 @@ function createApp({
 
   const normalJson = express.json({ limit: '16kb' });
   const bannerJson = express.json({ limit: '950kb' });
+  const supportJson = express.json({ limit: '370kb' });
   app.use((req, res, next) =>
-    (req.method === 'POST' && req.path === '/api/admin/banners' ? bannerJson : normalJson)(req, res, next)
+    (req.method === 'POST' && ['/api/support/message','/api/admin/support/message'].includes(req.path) ? supportJson : req.method === 'POST' && req.path === '/api/admin/banners' ? bannerJson : normalJson)(req, res, next)
   );
 
   app.use((req, res, next) => {
@@ -732,6 +733,8 @@ function createApp({
     passwordHash,
   });
 
+  require('./support').supportRoutes({app,store,wrap,auth,rate,isAdmin});
+  require('./rewards').rewardRoutes({app,store,wrap,auth,adminAuth,rate,isAdmin,isSuperAdmin,cashEnabled,local:isLocalOrigin});
   require('./access-pass').accessRoutes({ app, store, wrap, auth, rate, local: true });
   async function patangActionSession(req, res, next) {
     const {session} = await readSession(req);
