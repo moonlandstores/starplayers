@@ -86,6 +86,11 @@ function boardRoutes({app,store,wrap,auth,rate,local}){
      }
    }
  }});
+ app.get('/api/play/board/directory',aut,rate(120,60000),wrap(async(req,res)=>{
+   const u=await access(req,'ludo');
+   res.set('Cache-Control','no-store');
+   res.json(await (await playService()).directory(u.id,Number(req.query.count)));
+ }));
  app.get('/api/play/board/state',aut,rate(120,60000),wrap(async(req,res)=>{
    res.json({room:await paidState(await (await playService()).state(req.player.id),req.player.id)});
  }));

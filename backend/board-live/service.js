@@ -10,7 +10,7 @@ async function makeService(){const engines={ludo:await require('./ludo-rules')()
  const n={...merged,revision:r.revision+1,updatedAt:now,nextAt:now+(ludoWait??(animationPending?(merged.landingPending?settleDelay:120):moveDelay)),turnDeadline:now+(ludoWait??(merged.gameType==='ludo'?15000:30000))};if(merged.gameType==='ludo'&&merged.stage==='playing'&&engines.ludo.turn(merged)?.departed){n.turnDeadline=now+(moveSteps?moveDelay:0)+(merged.phase==='select'?500:15000);n.nextAt=n.turnDeadline;}else if(bot){n.turnDeadline=botDeadline;n.nextAt=Math.max(now,botDeadline-(merged.phase==='roll'?13000:10000));}rooms.set(r.code,n);return n;};
  const join=(r,u)=>{const p={id:u.id,name:String(u.name||'Player').trim().split(r.gameType==='ludo'?/\s+/:/\0/)[0].slice(0,20)||'Player',computer:false,color:engines[r.gameType].colors(r.count).find(c=>!r.players.some(x=>x.color===c)),diceValue:1};members.set(u.id,r.code);return touch(r,ready({...r,players:[...r.players,p]},engines[r.gameType]));};
  function tick(now=Date.now()){for(const [code,r] of rooms){if(now-r.createdAt>3600000||now-r.updatedAt>900000){rooms.delete(code);for(const p of r.players)if(members.get(p.id)===code)members.delete(p.id);continue;}const e=engines[r.gameType];if(r.stage==='waiting'){const n=ready(r,e,now);if(n!==r)touch(r,n);else if(r.gameType==='ludo'&&r.mode==='friends'&&!r.botFallback&&now>=r.deadline)touch(r,{stage:'cancelled',status:'Invite expired. Create a new room.'});continue;}if(r.stage!=='playing')continue;try{const expired=e.expire?.(r)||r;if(expired!==r){touch(r,expired);continue;}if(r.gameType==='snake'&&e.animate&&(r.pendingSnakeSteps?.length||r.landingPending)&&now>=r.nextAt){touch(r,e.animate(r));continue;}const p=e.turn(r);if(p.departed&&now>=r.turnDeadline)touch(r,e.bot(r,p));else if(!p.departed&&(p.computer||e.single?.(r))&&now>=r.nextAt)touch(r,e.bot(r,p));else if(!p.departed&&!p.computer&&now>=(r.gameType==='snake'?r.game.turnDeadline:r.turnDeadline))touch(r,e.timeout(r));}catch(err){console.error('board room error',err.message);touch(r,{stage:'cancelled',status:'Room closed due to an engine error.'});}}for(const [id,p] of presence)if(now-p.at>20000)presence.delete(id);for(const [id,i] of invites)if(now-i.at>60000)invites.delete(id);}
- function snapshot(r,id){if(!r)return null;const me=r.players.find(p=>p.id===id);const {host,players,...rest}=r;return {...rest,players:players.map(p=>({id:p.computer?null:p.id,name:p.name,color:p.color,computer:p.computer,departed:!!p.departed,diceValue:p.diceValue})),meColor:me?.color,isHost:host===id,rematchVotes:(r.votes||[]).length,humans:players.filter(p=>!p.computer).length,votes:undefined};}
+ function snapshot(r,id){if(!r)return null;const me=r.players.find(p=>p.id===id);const {host,players,...rest}=r;return {...rest,...(r.mutualConfirm?{serverTime:Date.now()}:{}),players:players.map(p=>({id:p.computer?null:p.id,name:p.name,color:p.color,computer:p.computer,departed:!!p.departed,diceValue:p.diceValue})),meColor:me?.color,isHost:host===id,rematchVotes:(r.votes||[]).length,humans:players.filter(p=>!p.computer).length,votes:undefined};}
  function create(u,b){tick();if(active(u.id))throw fail(409,'Leave or resume your current room first.');const game=b.game,count=b.count,size=game==='snake'?b.size:0;if(!engines[game]||![2,3,4].includes(count)||game==='snake'&&![60,100].includes(size)||!['online','friends'].includes(b.mode))throw fail(400,'Invalid table.');const found=b.mode==='online'?findWaiting(rooms,{game,count,size,id:u.id}):null;if(found)return join(found,u);if(rooms.size>=500)throw fail(503,'All rooms busy.');const r={code:game==='ludo'&&b.mode==='friends'?newCode():crypto.randomBytes(6).toString('hex').toUpperCase(),host:u.id,gameType:game,count,size,mode:b.mode,botFallback:game==='ludo'&&b.mode==='friends'&&b.botFallback===true,players:[],stage:'waiting',revision:0,deadline:Date.now()+(game==='ludo'&&b.mode==='friends'&&!b.botFallback?300000:WAIT),createdAt:Date.now(),updatedAt:Date.now(),votes:[],status:'Waiting for players'};rooms.set(r.code,r);return join(r,u);}
  function leave(id){const r=active(id);if(!r)return;members.delete(id);if(r.stage==='waiting'){const players=r.players.filter(p=>p.id!==id);touch(r,{players,host:players[0]?.id||null,stage:players.length?'waiting':'cancelled'});}else if(r.stage==='playing'&&r.gameType==='ludo'){const remaining=r.players.filter(p=>p.id!==id&&!p.departed);if(r.count===2){const winner=remaining[0];touch(r,{stage:'finished',phase:'finished',winner:winner.color,dice:null,status:winner.name+' wins by forfeit.'});}else{const players=r.players.map(p=>p.id===id?{...p,departed:true,computer:true}:p);if(!players.some(p=>!p.computer)){touch(r,{players,stage:'cancelled',status:'All human players left.'});return;}const n=touch(r,{players,host:players.find(p=>!p.computer)?.id||null,status:'A player left. Their seat is now computer controlled.'});if(r.turn!==players.find(p=>p.id===id).color){n.turnDeadline=r.turnDeadline;n.nextAt=r.nextAt;}else {n.turnDeadline=Math.max(Date.now(),r.turnDeadline);n.nextAt=n.turnDeadline;}}}else if(r.stage!=='finished')touch(r,{stage:'cancelled',status:'A player left the free match.'});}
  function act(u,b){tick();const r=active(u.id);if(!r||r.code!==b.code)throw fail(404,'Room unavailable');if(b.action==='leave'){leave(u.id);return null;}if(b.revision!==r.revision)throw fail(409,'Room updated; try again.');const e=engines[r.gameType];if(b.action==='rematch'){if(r.stage!=='finished')throw fail(409,'Match not finished');if(r.players.some(p=>p.departed)||r.status?.includes('forfeit'))throw fail(409,'Start a new match after a player leaves');const votes=[...new Set([...(r.votes||[]),u.id])];return touch(r,votes.length===r.players.filter(p=>!p.computer).length?{...e.start(r),votes:[]}:{votes});}if(!['roll','move','card'].includes(b.action)||r.stage!=='playing'||e.turn(r)?.id!==u.id)throw fail(409,'Not your turn');try{return touch(r,e.action(r,e.turn(r),b));}catch(err){throw fail(err.status||400,err.message);}}
@@ -30,7 +30,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
   const botBank='board-house';
   const prefix=playOnly?'playBoard':'cashBoard';
   async function adjustPlay(t, r, p, delta, kind) {
-    if(p.computer)return;
+    if(p.computer||(r.mutualConfirm&&r.stakePaise===0))return;
     const uid=r.mode==='pass'?r.host:p.id;
     const path='matkaSimulation/'+uid;
     const wallet=await t.get(path);
@@ -42,6 +42,11 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
   const roomPath=code=>prefix+'Rooms/'+code;
   const member=id=>prefix+'Members/'+id;
   const pool=r=>prefix+'Queues/'+[r.gameType,r.count,r.size,r.stakePaise,r.feePercent].join('-');
+  const tiers=[0,1000,5000,10000,20000,50000,100000];
+  const searchPool=(count,stake)=>'playBoardSearchPools/'+count+'-'+stake;
+  const searchListing=code=>'playBoardSearchListings/'+code;
+  const isSearch=r=>playOnly&&r?.mutualConfirm===true;
+  const cancelSearch=(r,status)=>({...r,stage:'cancelled',status,dueAt:null,settlement:{refunded:false,prizePaise:0,feePaise:0}});
   const terminal=r=>['finished','cancelled'].includes(r.stage);
   const codeOK=c=>typeof c==='string' && /^[A-F0-9]{24}$/.test(c);
   const shortCode=c=>typeof c==='string' && /^\d{5}$/.test(c);
@@ -81,6 +86,10 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
   function save(t,r) {
     r.revision++;
     t.set(roomPath(r.code),r);
+    if(isSearch(r)){
+      if(r.stage==='waiting')t.set(searchListing(r.code),{code:r.code,count:r.count,stakePaise:r.stakePaise,feePercent:r.feePercent,dueAt:r.dueAt,players:r.players.map(p=>({id:p.id,name:p.name}))});
+      else t.delete(searchListing(r.code));
+    }
     const timer=prefix+'Timers/'+r.code;
     if(terminal(r)||r.stage==='paused') t.delete(timer);
     else t.set(timer,{code:r.code,priority:-r.dueAt});
@@ -126,6 +135,7 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     return schedule({...engine.start(r),status:'Match started',startedAt:Date.now()});
   }
   async function next(t,r,action,u) {
+    if(isSearch(r)&&['waiting','confirming'].includes(r.stage))return cancelSearch(r,r.stage==='waiting'?'Search ended. No entry charged.':'Confirmation expired. No entry charged.');
     if(r.stage==='waiting') return begin(t,r);
     const e=engines[r.gameType],turn=e.turn(r);
     let n=e.expire?.(r)||r;
@@ -161,13 +171,67 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     if(!r || !r.players.some(p=>!p.computer&&p.id===uid))return null;
     return !terminal(r)&&r.stage!=='paused'&&Date.now()>=r.dueAt?advance(r.code):r;
   }
+  async function directory(uid,count) {
+    if(!playOnly||![2,3,4].includes(count))throw fail(400,'Invalid practice search');
+    const rows=await store.list('playBoardSearchListings',{field:'count',value:count,limit:100});
+    const now=Date.now();
+    return {serverTime:now,rooms:rows.filter(r=>r.dueAt>now&&r.players.length<r.count&&!r.players.some(p=>p.id===uid)).map(r=>({code:r.code,count:r.count,stakePaise:r.stakePaise,feePercent:r.feePercent,dueAt:r.dueAt,names:r.players.map(p=>p.name),seats:r.players.length})).sort((a,b)=>a.stakePaise-b.stakePaise)};
+  }
+  async function checkPractice(t,id) {
+    const [player,config]=await Promise.all([t.get('players/'+id),t.get('settings/practice')]);
+    if(!require('../access-pass').hasAccess(player,local)||!player?.password||player.suspended||player.archived||config?.games?.ludo===false)throw fail(403,'Practice game unavailable');
+    return player;
+  }
+  async function checkBalance(t,id,stake) {
+    if(stake===0)return;
+    const wallet=await t.get('matkaSimulation/'+id);
+    if(Math.round((wallet?.coins||0)*100)<stake)throw fail(409,'Insufficient practice credits');
+  }
+  async function search(t,u,b,active,id) {
+    if(!playOnly||b.game!=='ludo'||![2,3,4].includes(b.count)||!tiers.includes(b.stakePaise))throw fail(400,'Invalid practice table');
+    const player=await checkPractice(t,u.id);
+    const switching=b.action==='switchOnline';
+    if(active&&!terminal(active)&&!(switching&&isSearch(active)&&active.stage==='waiting'&&active.players.length===1))throw fail(409,'Finish or cancel the current search first');
+    await checkBalance(t,u.id,b.stakePaise);
+    const fees=await t.get('settings/localGameFees');
+    const fee=b.stakePaise===0?0:fees?.rates?.ludo?.[b.count]??15;
+    if(!Number.isInteger(fee)||fee<0||fee>30)throw fail(409,'Invalid practice fee');
+    let r;
+    if(switching)r=await t.get(roomPath(b.code));
+    else {const q=await t.get(searchPool(b.count,b.stakePaise));if(q)r=await t.get(roomPath(q.code));}
+    const eligible=isSearch(r)&&r.stage==='waiting'&&r.dueAt>Date.now()&&r.count===b.count&&r.stakePaise===b.stakePaise&&r.feePercent===fee&&r.players.length<r.count&&!r.players.some(p=>p.id===u.id);
+    if(!eligible){
+      if(switching)throw fail(409,'This table is no longer available. Refresh and choose another.');
+      r={code:id,gameType:'ludo',count:b.count,size:0,mode:'online',stakePaise:b.stakePaise,feePercent:fee,host:u.id,stage:'waiting',players:[],revision:0,createdAt:Date.now(),dueAt:Date.now()+60000,status:'Finding players',mutualConfirm:true,confirmed:[],funded:false};
+      t.set(searchPool(b.count,b.stakePaise),{code:r.code});
+    }
+    if(active&&!terminal(active))save(t,cancelSearch(active,'Switched to another practice table. No entry charged.'));
+    const color=engines.ludo.colors(r.count).find(c=>!r.players.some(p=>p.color===c));
+    r={...r,players:[...r.players,{id:u.id,name:String(player.name||u.name||'Player').trim().split(/\s+/)[0].slice(0,20)||'Player',computer:false,color,diceValue:1}]};
+    t.set(member(u.id),{code:r.code});
+    if(r.players.length===r.count)r={...r,stage:'confirming',confirmed:[],dueAt:Date.now()+20000,status:'Confirm the match'};
+    return r;
+  }
+  async function confirmSearch(t,r,u,b) {
+    if(!isSearch(r)||!['waiting','confirming'].includes(r.stage)||r.code!==b.code||!r.players.some(p=>p.id===u.id))throw fail(409,'Search unavailable');
+    if(b.action==='leave'||b.action==='declineOnline'||Date.now()>=r.dueAt)return cancelSearch(r,'Search cancelled or expired. No entry charged.');
+    if(r.stage!=='confirming'||r.players.length!==r.count)throw fail(409,'Waiting for players');
+    const color=r.players.find(p=>p.id===u.id).color;
+    r={...r,confirmed:[...new Set([...r.confirmed,color])]};
+    if(r.confirmed.length<r.count)return r;
+    // All seats are verified before any entry is changed. This is virtual practice only.
+    try{for(const p of r.players){await checkPractice(t,p.id);await checkBalance(t,p.id,r.stakePaise);}}
+    catch(e){if(e.status===403||e.status===409)return cancelSearch(r,'A player is unavailable or has insufficient practice credits. No entry charged.');throw e;}
+    for(const p of r.players)await adjustPlay(t,r,p,-r.stakePaise,'entry');
+    return begin(t,{...r,funded:true});
+  }
   async function command(u,b) {
     if(!b||!['ludo','snake'].includes(b.game)||typeof b.requestId!=='string'||
        !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(b.requestId))throw fail(400,'Invalid command ID or game');
     if(playOnly&&b.game!=='ludo')throw fail(400,'Choose Ludo');
     const isEntry=['create','join'].includes(b.action);
     if(playOnly&&b.action==='join'&&shortCode(b.code))limitInvite(u.id);
-    if(b.action!=='create'&&!codeOK(b.code)&&!(playOnly&&b.game==='ludo'&&b.action==='join'&&shortCode(b.code)))throw fail(400,'Invalid room code');
+    if(!['create','searchOnline'].includes(b.action)&&!codeOK(b.code)&&!(playOnly&&b.game==='ludo'&&b.action==='join'&&shortCode(b.code)))throw fail(400,'Invalid room code');
     const id=crypto.randomBytes(12).toString('hex').toUpperCase();
     const signature=JSON.stringify([b.action,b.game,b.code,b.revision,b.count,b.size,b.mode,b.stakePaise,b.feePercent,b.pawnId,b.card,b.target]);
     return publish(await transaction(async t=>{
@@ -179,7 +243,9 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
       }
       const m=await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
       let r;
-      if(isEntry) {
+      if(['searchOnline','switchOnline'].includes(b.action))r=await search(t,u,b,active,id);
+      else if(isSearch(active)&&['waiting','confirming'].includes(active.stage)&&['confirmOnline','declineOnline','leave'].includes(b.action))r=await confirmSearch(t,active,u,b);
+      else if(isEntry) {
         const [player,config,fees]=await Promise.all([t.get('players/'+u.id),t.get('settings/practice'),t.get('settings/localGameFees')]);
         if(!(playOnly?require('../access-pass').hasAccess(player,local):player?.firstCashDeposit)||!player?.password||player.suspended||player.archived||config?.games?.[b.game]===false)
           throw fail(403,'Cash game unavailable');
@@ -256,6 +322,6 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
     const timers=await store.list(prefix+'Timers',{limit:100,sort:'priority'});
     await Promise.all(timers.filter(row=>-row.priority<=Date.now()).map(row=>advance(row.code)));
   }
-  return {state,command,tick};
+  return {state,command,tick,directory};
 }
 module.exports.makeCashService=makeCashService;

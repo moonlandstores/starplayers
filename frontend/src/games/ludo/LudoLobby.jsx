@@ -143,11 +143,11 @@ export default function LudoLobby({feeConfig, notice, count, setCount, mode, set
               (mode==='friends' && roomCode && !/^\d{5}$/.test(roomCode)) ||
               liveBusy ||
               (entryFee > 0 && feeConfig.rate == null) ||
-              ((mode === 'online' || mode === 'friends') && !entryFee && !socketConnected)
+              (mode === 'friends' && !entryFee && !socketConnected)
             }
             onClick={
               mode === 'online' || mode === 'friends'
-                ? () => {safeSound('unlock');if(entryFee)setTable({mode,count,entry:entryFee,code:mode==='friends'?roomCode:''});else startLiveMode(mode);}
+                ? () => {safeSound('unlock');if(mode==='online'||entryFee)setTable({mode,count,entry:entryFee,code:mode==='friends'?roomCode:''});else startLiveMode(mode);}
                 : startLocal
             }
           >
