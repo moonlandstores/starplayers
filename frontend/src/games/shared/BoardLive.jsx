@@ -543,11 +543,14 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const base=setup?'/play/board':'/cash/board';
   const [acceptedRoomCode,setAcceptedRoomCode]=useState(null);
   const [discardPrompt,setDiscardPrompt]=useState(false);
+  const [onlineNewPrompt,setOnlineNewPrompt]=useState(null);
   const [savePrompt,setSavePrompt]=useState(false);
   const firstRead=useRef(true);
   const playSocket=useRef(null), socketReady=useRef(false), latestRoom=useRef(null);
+  const retiredRooms=useRef(new Set());
   const acceptRoom=useCallback((next,initial=false)=>{
     const prev=latestRoom.current;
+    if(next&&retiredRooms.current.has(next.code)){if(!prev)setReady(true);return;}
     if(next&&prev?.code===next.code&&prev.revision>next.revision)return;
     if(initial&&setup&&firstRead.current&&closed(next))setDismissed(next.code);
     firstRead.current=false;latestRoom.current=next;setRoom(next);setReady(true);
@@ -601,6 +604,7 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
   const r=closed(room)&&(room.code===dismissed||room.gameType!==game)?null:room;
   const feePercent=r?.feePercent??rates?.[game]?.[count];
   const localPractice=Boolean(setup&&game==='ludo'&&r?.mode==='pass'&&r.isHost);
+  const onlineRestart=setup&&game==='ludo'&&mode==='online'&&r?.mode==='online'&&r.gameType==='ludo' ? (['waiting','confirming'].includes(r.stage)?'cancelOnline':r.stage==='playing'&&r.count===2?'forfeitOnline':null):null;
   const stake=/^\d+(\.\d{1,2})?$/.test(entry)?Math.round(Number(entry)*100):0;
   const canEnter=ready&&!busy&&stake>0&&stake<=10000000&&Number.isInteger(feePercent)&&balance!==null&&balance>=stake*(mode==='pass'?count:1);
   async function send(action,fields={}){
@@ -625,7 +629,13 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
       }
       if(!result)result=await api(base+'/command',request);
       retry.current=null;
-      if(alive.current){if(result.room && ['create','join','resumeLocal','searchOnline','switchOnline'].includes(action))setAcceptedRoomCode(result.room.code);acceptRoom(result.room);setCard('');setDismissed(action==='discardLocal'?result.room?.code:null);refreshWallet();if(setup)refreshGameWallet().catch(()=>{});}
+      if(alive.current){
+        const restarting=['cancelOnline','forfeitOnline'].includes(action)&&closed(result.room);
+        if(result.room && ['create','join','resumeLocal','searchOnline','switchOnline'].includes(action))setAcceptedRoomCode(result.room.code);
+        if(restarting){retiredRooms.current.add(result.room.code);setAcceptedRoomCode(null);setDismissed(result.room.code);acceptRoom(null);}
+        else {acceptRoom(result.room);setDismissed(action==='discardLocal'?result.room?.code:null);}
+        setCard('');refreshWallet();if(setup)refreshGameWallet().catch(()=>{});
+      }
       return true;
     }catch(e){
       if(e.status>=400 && e.status<500)retry.current=null;
@@ -652,6 +662,8 @@ export function CashBoard({game,onBack,SnakeBoard,onPractice,setup}) {
     {r.stage==='paused'&&<p>Saved match · Your board is paused.</p>}
     <button className="ludo-play-button" disabled={busy||!ready} onClick={()=>r.stage==='paused'?act('resumeLocal'):setAcceptedRoomCode(r.code)}>Resume Previous Match</button>
     {localPractice&&(!discardPrompt?<button className="ludo-play-button" disabled={busy||!ready} onClick={()=>setDiscardPrompt(true)}>New Match</button>:<div className="ludo-payout"><p>Discard the previous local practice match? Its play credits will be refunded. Confirm the new entry separately.</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act('discardLocal'))setDiscardPrompt(false);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setDiscardPrompt(false)}>Cancel</button></div>)}
+    {onlineRestart&&((onlineNewPrompt?.code!==r.code||onlineNewPrompt?.action!==onlineRestart)?<button className="ludo-play-button ludo-play-secondary" disabled={busy||!ready} onClick={()=>setOnlineNewPrompt({code:r.code,action:onlineRestart})}>New Match</button>:<div className="ludo-payout" role="group" aria-label="Confirm new match"><p>{onlineRestart==='forfeitOnline'?'Leave this match? Your opponent wins and your previous virtual entry will not be returned.':'Cancel the previous search? No new virtual entry will be deducted. Any previously funded waiting entry will be refunded.'}</p><button className="ludo-play-button" disabled={busy||!ready} onClick={async()=>{if(await act(onlineRestart))setOnlineNewPrompt(null);}}>Yes, Start New Match</button><button className="ludo-back-button" disabled={busy} onClick={()=>setOnlineNewPrompt(null)}>Cancel</button></div>)}
+    {setup&&mode==='online'&&r.mode==='online'&&r.stage==='playing'&&r.count>2&&<p className="ludo-small">This multiplayer match is still active. Resume it until it finishes.</p>}
     {error&&<p role="alert">{error}</p>}
     <button className="ludo-back-button" disabled={busy} onClick={onBack}>Back to Lobby</button>
   </section></div>;

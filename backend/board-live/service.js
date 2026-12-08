@@ -244,6 +244,23 @@ async function makeCashService(store, {playOnly=false, local=false, onUpdate=()=
       const m=await t.get(member(u.id)),active=m&&await t.get(roomPath(m.code));
       let r;
       if(['searchOnline','switchOnline'].includes(b.action))r=await search(t,u,b,active,id);
+      else if(['cancelOnline','forfeitOnline'].includes(b.action)){
+        // Only the authenticated member of a virtual practice online room may
+        // abandon it. A cancel must never turn into a forfeit if play just began.
+        if(!playOnly||b.game!=='ludo'||!active||active.code!==b.code||active.gameType!=='ludo'||active.mode!=='online'||!active.players.some(p=>p.id===u.id&&!p.computer))throw fail(409,'Online practice match unavailable');
+        if(terminal(active)){
+          // A concurrent completion already settled this room; do not settle twice.
+          r=active;
+        }else if(b.action==='cancelOnline'){
+          if(!['waiting','confirming'].includes(active.stage))throw fail(409,'Match has started. Review the forfeit option.');
+          r=isSearch(active)&&!active.funded?cancelSearch(active,'Search cancelled. No entry charged.'):await settle(t,{...active,stage:'cancelled',dueAt:null,status:'Waiting table closed. Practice entries refunded.'},null);
+        }else{
+          if(active.stage!=='playing'||active.count!==2||active.players.length!==2)throw fail(409,'Only an active two-player online practice match can be forfeited here.');
+          const winner=active.players.find(p=>p.id!==u.id);
+          if(!winner)throw fail(409,'Opponent unavailable');
+          r=await settle(t,{...active,stage:'finished',phase:'finished',winner:winner.color,dice:null,dueAt:null,turnDeadline:null,status:winner.name+' wins by forfeit.'},[winner.color]);
+        }
+      }
       else if(isSearch(active)&&['waiting','confirming'].includes(active.stage)&&['confirmOnline','declineOnline','leave'].includes(b.action))r=await confirmSearch(t,active,u,b);
       else if(isEntry) {
         const [player,config,fees]=await Promise.all([t.get('players/'+u.id),t.get('settings/practice'),t.get('settings/localGameFees')]);
