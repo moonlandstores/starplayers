@@ -770,6 +770,9 @@ function createApp({
 
   require('./ludo-friends').friendRoutes({ app, store, wrap, auth, rate, local: isLocalOrigin });
 
+  const ticTacToe = require('./tic-tac-toe').install({app,store,wrap,auth,adminAuth,rate,isSuperAdmin});
+  app.locals.attachTicTacToeSocket = ticTacToe.attachSocket;
+
   app.use('/api', (req, res) => res.status(404).json({ message: 'Endpoint unavailable in practice mode.' }));
   app.use('/control-vault-2df604624a', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -835,6 +838,7 @@ if (require.main === module) {
     });
 
     app.locals.io = io;
+    app.locals.attachTicTacToeSocket?.(io);
     if (typeof app.locals.attachBoardLiveSocket === 'function') {
       app.locals.attachBoardLiveSocket(io);
     }

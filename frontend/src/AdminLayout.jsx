@@ -5,7 +5,7 @@ import './admin-layout.css';
 
 const groups = [
   ['Workspace', ['overview', 'deposit attempts', 'deposits', 'withdrawals', 'players', 'support']],
-  ['Operations', ['games', 'banners', 'performance', 'manual', 'bulk', 'rewards']],
+  ['Operations', ['games', 'tictactoe', 'banners', 'performance', 'manual', 'bulk', 'rewards']],
   ['Administration', ['settings', 'payment', 'events', 'audit', 'test reset']]
 ];
 

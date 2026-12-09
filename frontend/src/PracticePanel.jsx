@@ -2,6 +2,7 @@ import {UtrDesk,DepositAttemptsDesk,CustomerReport,FactoryReset,useDirectory} fr
 import {launchUpiApp} from './upiLaunch.js';
 import AdminLayout from './AdminLayout';
 import {CouponPanel,AdminRewards} from './rewards/Rewards.jsx';
+import TicTacToeAdmin from './TicTacToeAdmin.jsx';
 import {AdminSupport} from './support/Support.jsx';
 import {ADMIN_ROOT,adminPage} from './adminNavigation.js';
 import React,{useState,useEffect,useRef} from 'react';
@@ -69,6 +70,8 @@ export function AdminPanel({onLogout,onUnauthorized}){
  if(!tabs.includes('support'))tabs.push('support');
  if(superAdmin&&!data.cashWithdrawalsEnabled&&!tabs.includes('rewards'))tabs.push('rewards');
  labels.rewards='Bonuses & Coupons';
+ if(superAdmin&&!tabs.includes('tictactoe'))tabs.push('tictactoe');
+ labels.tictactoe='Tic Tac Toe';
  const gameRoute=location.pathname.startsWith(adminPage('games')+'/')?location.pathname.slice(adminPage('games').length+1):null;
  const path=location.pathname.replace(/\/+$/,'');
  const validGame=['ludo','snake','matka','aviator','patang'].includes(gameRoute);
@@ -81,6 +84,7 @@ export function AdminPanel({onLogout,onUnauthorized}){
    title={tab==='overview'?'Dashboard':labels[tab]||'Page unavailable'} role={superAdmin?'Super Admin':'Admin'}
    pending={data.pending} pendingPartial={data.pendingPartial} liveState={liveState} onLogout={onLogout} onRefresh={()=>action(async()=>{})} busy={busy} message={message}>
    <section className="sp-panel">
+   {tab==='tictactoe'&&superAdmin&&<TicTacToeAdmin/>}
    {tab==='support'&&<AdminSupport/>}
    {tab==='rewards'&&<AdminRewards/>}
    {!tab&&<p>This page is unavailable for this account. <Link to={ADMIN_ROOT}>Open dashboard</Link></p>}

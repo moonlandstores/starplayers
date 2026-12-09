@@ -28,12 +28,14 @@ const gameModules = {
   aviator: () => import('./games/aviator/AviatorGame.jsx'),
   ludo: () => import('./games/ludo/LudoGame.jsx'),
   snake: () => import('./games/Saanp-Seedhi/SnakeGame.jsx'),
+  tictactoe: () => import('./games/tictactoe/TicTacToe.jsx'),
   matka: () => import('./games/matka/MatkaGame.jsx'),
 };
 const PatangGame = lazy(gameModules.patang);
 const AviatorGame = lazy(gameModules.aviator);
 const LudoGame = lazy(gameModules.ludo);
 const SnakeGame = lazy(gameModules.snake);
+const TicTacToe = lazy(gameModules.tictactoe);
 const MatkaGame = lazy(gameModules.matka);
 
 function warmGame(key) {
@@ -419,6 +421,7 @@ const games = [
   ['Aviator', '/aviator', 'aviator'],
   ['Snakes and Ladders', '/saanp-seedhi', 'snake'],
   ['Matka', '/matka', 'matka'],
+  ['Tic Tac Toe', '/tic-tac-toe', 'tictactoe'],
 ];
 
 function GameCarousel({ play, showGames }) {
@@ -645,7 +648,7 @@ function GuestLobby() {
               onClick={play}
               aria-label={name + ' — sign in to play'}
             >
-              <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+              <img src={key === 'tictactoe' ? '/images/lobby-tictactoe.svg' : key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
               {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
               <span className="sp-game-state">🔒 Locked</span>
             </button>
@@ -743,6 +746,7 @@ function Lobby({ player, onLogout, status, refresh }) {
   }, [unlocked, status?.settings?.games?.patang]);
 
   const play = (route, key) => {
+    if (key === 'tictactoe') { navigate(route); return; }
     if (!unlocked) {
       go('wallet');
       setNotice('Games unlock honge jab admin ₹200 ya zyada ki deposit UTR approve karega.');
@@ -786,9 +790,9 @@ function Lobby({ player, onLogout, status, refresh }) {
             <div className="sp-game-grid">
               {games.map(([name, route, key]) => (
                 <button key={key} className="sp-art sp-game" onPointerEnter={() => warmGame(key)} onPointerDown={() => warmGame(key)} onFocus={() => warmGame(key)} onClick={() => play(route, key)} aria-label={name}>
-                  <img src={key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
+                  <img src={key === 'tictactoe' ? '/images/lobby-tictactoe.svg' : key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
                   {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
-                  {!unlocked || !status?.settings?.games[key] ? (
+                  {key !== 'tictactoe' && (!unlocked || !status?.settings?.games[key]) ? (
                     <span className="sp-game-state">{!unlocked ? '🔒 Locked' : 'Paused'}</span>
                   ) : null}
                 </button>
@@ -889,7 +893,7 @@ function Game({ type, cashMode }) {
 
   return (
     <Suspense fallback={<GameFallback />}>
-      {type === 'patang' ? <PatangGame onExit={exit} /> : type === 'aviator' ? (
+      {type === 'tictactoe' ? <TicTacToe onExit={() => navigate('/')} /> : type === 'patang' ? <PatangGame onExit={exit} /> : type === 'aviator' ? (
         <AviatorGame key={String(cashMode)} cashMode={cashMode} walletCoins={coins} onWalletChange={update} onExit={exit} />
       ) : type === 'ludo' ? (
         <LudoGame onExit={exit} />
@@ -903,6 +907,7 @@ function Game({ type, cashMode }) {
 }
 
 function Gate({ type, status }) {
+  if (type === 'tictactoe') return <Game type={type} />;
   if (type === 'patang' && !status) return <GameFallback />;
   if (status) {
     return status.gameUnlocked && status.settings?.games?.[type] ? (
@@ -1053,6 +1058,7 @@ function Shell() {
         ['/aviator', 'aviator'],
         ['/ludo', 'ludo'],
         ['/saanp-seedhi', 'snake'],
+        ['/tic-tac-toe', 'tictactoe'],
         ['/matka', 'matka'],
         ['/matka/:market', 'matka'],
       ].map(([route, type]) => (
