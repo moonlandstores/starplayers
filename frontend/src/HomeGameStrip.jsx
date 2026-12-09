@@ -1,14 +1,13 @@
-import React, { useState } from 'react';
+import React from 'react';
 import './home-game-strip.css';
 
 const labels = { snake: 'Saanp Seedhi' };
 
 export default function HomeGameStrip({ games, play }) {
-  const [paused, setPaused] = useState(false);
   return (
     <section className="sp-home-game-strip" aria-label="Quick game navigation">
       <div className="sp-home-game-window">
-        <div className={'sp-home-game-track' + (paused ? ' is-paused' : '')}>
+        <div className="sp-home-game-track">
           {[0, 1, 2].map(copy => (
             <div key={copy} className="sp-home-game-group" aria-hidden={copy ? true : undefined}>
               {games.map(([name, route, key], index) => (
@@ -28,10 +27,6 @@ export default function HomeGameStrip({ games, play }) {
           ))}
         </div>
       </div>
-      <button type="button" className="sp-home-game-pause" aria-label={paused ? 'Resume automatic game scrolling' : 'Pause automatic game scrolling'}
-        aria-pressed={paused} onClick={() => setPaused(v => !v)} title={paused ? 'Resume' : 'Pause'}>
-        {paused ? '▶' : 'Ⅱ'}
-      </button>
     </section>
   );
 }
