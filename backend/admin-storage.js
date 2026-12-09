@@ -7,7 +7,10 @@ function adminStorage(db) {
   const initial = control.get().then(s => s.data()?.generation || '');
   const busy = () => Object.assign(Error('Database reset in progress. Restart the service after completion.'), {status:503});
   async function guard(t) {
-    const saved = (await t.get(control)).data() || {};
+    await guardData((await t.get(control)).data());
+  }
+  async function guardData(saved) {
+    saved ||= {};
     if (saved.running || (saved.generation || '') !== await initial) throw busy();
   }
   async function page(collection, cursor, field, value) {
@@ -46,6 +49,6 @@ function adminStorage(db) {
       await update(true);
     } finally {clearInterval(timer);}
   }
-  return {guard,page,factoryReset};
+  return {guard,guardData,page,factoryReset};
 }
 module.exports={adminStorage};

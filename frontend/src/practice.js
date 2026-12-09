@@ -34,8 +34,9 @@ export async function readCashState() {
 // Chicken Road: consume authoritative practice snapshots without a second wallet request.
 export function chickenPracticeRequest(path,body){
   const g=generation;
-  return enqueue(async()=>{
+  const run=async()=>{
     if(g!==generation||!currentId||!shared)throw Error('Shared practice wallet unavailable');
+    const revision=walletRevision;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),5000);
     let r;
@@ -43,7 +44,10 @@ export function chickenPracticeRequest(path,body){
     catch(e){if(controller.signal.aborted)throw Error('Server response timed out');throw e;}
     finally{clearTimeout(timer);}
     if(g!==generation)throw Error('Session changed');
-    if(pending===0 && typeof r?.balance==='number')cache(r.balance);
+    if(pending===0 && revision===walletRevision && typeof r?.balance==='number')cache(r.balance);
     return r;
-  });
+  };
+  // GO changes only round progress, not the wallet. Keep entry and settlement serialized.
+  if(path==='/chicken/action'&&body?.action==='go')return run();
+  return enqueue(run);
 }

@@ -316,7 +316,7 @@ function firestoreStore() {
     ? cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON))
     : applicationDefault();
   const db = getFirestore(initializeApp({ credential }));
-  const {page,factoryReset,guard}=require('./admin-storage').adminStorage(db);
+  const {page,factoryReset,guard,guardData}=require('./admin-storage').adminStorage(db);
   const guarded=fn=>db.runTransaction(async t=>{const [,result]=await Promise.all([guard(t),fn(t)]);return result;});
   return {page,factoryReset,
     dueAviator: async ts => (await db.collection('aviatorPending').where('dueAt','<=',ts).limit(200).get()).docs.map(doc=>doc.data()),
@@ -332,6 +332,21 @@ function firestoreStore() {
     get: async (p) => (await db.doc(p).get()).data(),
     set: (p, v) => guarded(t=>{t.set(db.doc(p),v);}),
     delete: (p) => guarded(t=>{t.delete(db.doc(p));}),
+    // Chicken actions begin with getMany: include the reset marker in the same batch.
+    txChicken: (fn) => db.runTransaction(async t=>{
+      let guardedRead=false;
+      const ensure=()=>{if(!guardedRead)throw Error('Chicken transaction must read reset marker first');};
+      const result=await fn({
+        getMany:async paths=>{
+          const [reset,...docs]=await t.getAll(db.doc('_starplayersControl/reset'),...paths.map(p=>db.doc(p)));
+          await guardData(reset.data()); guardedRead=true;
+          return docs.map(doc=>doc.data());
+        },
+        get:async p=>{ensure();return (await t.get(db.doc(p))).data();},
+        set:(p,v)=>{ensure();t.set(db.doc(p),v);},
+      });
+      ensure();return result;
+    }),
     tx: (fn) =>
       guarded((t) =>
         fn({
