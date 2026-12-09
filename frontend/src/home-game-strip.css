@@ -1,0 +1,56 @@
+/* Homepage-only quick navigation. CSS transforms run without JS timers. */
+.sp-lobby .sp-home-game-strip {
+  --sp-quick-size: clamp(65px, 9vw, 96px);
+  display:flex; align-items:center; min-width:0; gap:6px;
+  box-sizing:border-box; margin:12px 0 13px; padding:7px 4px;
+  border-radius:15px; background:rgba(255,255,255,.66);
+  border:1px solid rgba(130,151,164,.27);
+  box-shadow:0 3px 12px rgba(16,39,53,.06);
+}
+.sp-home-game-window {flex:1 1 0; min-width:0; overflow:hidden;}
+.sp-home-game-track {display:flex; width:max-content; animation:sp-quick-slide 23s linear infinite; will-change:transform;}
+.sp-home-game-group {display:flex; align-items:flex-start; flex:none; gap:12px; padding:2px 12px 2px 2px;}
+@keyframes sp-quick-slide {from{transform:translate3d(0,0,0)}to{transform:translate3d(-33.333333%,0,0)}}
+.sp-home-game-track.is-paused {animation-play-state:paused;}
+@media (hover:hover) {.sp-home-game-window:hover .sp-home-game-track{animation-play-state:paused;}}
+.sp-lobby .sp-home-game-item {
+  display:flex; flex-direction:column; align-items:center; gap:5px; flex:none;
+  width:var(--sp-quick-size); min-width:0; padding:0; margin:0; border:0;
+  background:none; box-shadow:none; color:#10382e; cursor:pointer; font:inherit;
+  -webkit-tap-highlight-color:transparent;
+}
+.sp-home-game-ring {
+  position:relative; display:grid; place-items:center; isolation:isolate;
+  overflow:hidden; width:var(--sp-quick-size); height:var(--sp-quick-size);
+  box-sizing:border-box; padding:3px; border-radius:20%; background:#0d5746;
+  box-shadow:0 2px 6px rgba(16,59,45,.2);
+}
+.sp-home-game-ring::before {
+  content:''; position:absolute; z-index:-1; inset:-38%;
+  background:conic-gradient(from 0deg,#087858 0%,#087858 53%,#b8e8bd 66%,#fff2b3 74%,#e9b642 83%,#087858 94%);
+  animation:sp-quick-border 3s linear infinite;
+  animation-delay:calc(var(--sp-game-order,0) * -.36s);
+}
+@keyframes sp-quick-border {to {transform:rotate(360deg)}}
+.sp-home-game-picture {
+  display:grid; place-items:center; width:100%; height:100%; min-width:0; min-height:0;
+  overflow:hidden; border-radius:17%; background:linear-gradient(145deg,#103c35,#101b2e);
+  border:1px solid rgba(255,255,255,.24); box-sizing:border-box;
+}
+.sp-home-game-picture img {display:block; width:100%; height:100%; object-fit:contain;}
+.sp-home-game-picture-chicken {background:radial-gradient(ellipse at 50% 42%,#5e638b,#252b46 76%);}
+.sp-home-game-label {display:block; width:100%; font-size:clamp(10px,1.35vw,12px); font-weight:750; line-height:1.2; text-align:center; white-space:normal; color:#164338; overflow-wrap:normal;}
+.sp-home-game-item:active .sp-home-game-ring {transform:scale(.95);}
+.sp-home-game-item:focus-visible .sp-home-game-ring {outline:2px solid #0e513d; outline-offset:2px;}
+.sp-lobby .sp-home-game-pause {flex:0 0 24px; width:24px; height:32px; border:0; border-radius:8px; background:#e3ece7; color:#0c5340; font-weight:800; padding:0; cursor:pointer; box-shadow:none;}
+/* When navigating by keyboard, make the original group stationary and scrollable. */
+.sp-home-game-window:has(.sp-home-game-item:focus-visible) {overflow-x:auto; scrollbar-width:none;}
+.sp-home-game-window:has(.sp-home-game-item:focus-visible) .sp-home-game-track {animation:none; transform:none;}
+.sp-home-game-window:has(.sp-home-game-item:focus-visible) .sp-home-game-group[aria-hidden='true'] {display:none;}
+.sp-home-game-window::-webkit-scrollbar {display:none;}
+@media(max-width:480px){.sp-lobby .sp-home-game-strip{margin:9px 0 11px;padding:5px 3px;gap:4px;}.sp-home-game-group{gap:9px;padding-right:9px;}.sp-lobby .sp-home-game-pause{flex-basis:22px;width:22px;}}
+@media(prefers-reduced-motion:reduce){.sp-home-game-window{overflow-x:auto;}.sp-home-game-track,.sp-home-game-ring::before{animation:none;will-change:auto;}.sp-home-game-group[aria-hidden='true'],.sp-lobby .sp-home-game-pause{display:none;}}
+
+.sp-home-guest-note{font-size:11px;color:#344b46;margin:0 0 8px;text-align:center;}
+
+.sp-home-game-picture picture{display:block;width:100%;height:100%;min-width:0;min-height:0;}

@@ -4,6 +4,7 @@ import BankWithdrawal from './BankWithdrawal.jsx';
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import './App.css';
+import HomeGameStrip from './HomeGameStrip.jsx';
 import './games/patang/tile.css';
 import { PracticePanel } from './PracticePanel.jsx';
 const AdminPortal = lazy(() => import('./AdminPortal.jsx'));
@@ -423,8 +424,8 @@ const games = [
   ['Aviator', '/aviator', 'aviator'],
   ['Snakes and Ladders', '/saanp-seedhi', 'snake'],
   ['Matka', '/matka', 'matka'],
-  ['Chicken Road', '/chicken-road', 'chicken'],
   ['Tic Tac Toe', '/tic-tac-toe', 'tictactoe'],
+  ['Chicken Road', '/chicken-road', 'chicken'],
 ];
 
 function GameCarousel({ play, showGames }) {
@@ -639,10 +640,12 @@ function GuestLobby() {
       )}
       <div className="sp-lobby-content">
         {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
+        {page === 'home' ? <> <HomeGameStrip games={games} play={play} /><p className="sp-home-guest-note">First deposit: ₹200 or more</p></> : (
         <div className="sp-section-head">
           <h2>Explore games</h2>
           <span>First deposit: ₹200 or more</span>
         </div>
+        )}
         <div className="sp-game-grid">
           {games.map(([name, route, key]) => (
             <button
@@ -750,12 +753,13 @@ function Lobby({ player, onLogout, status, refresh }) {
 
   const play = (route, key) => {
     if (key === 'tictactoe') { navigate(route); return; }
+    if (key === 'chicken' && (status?.cashMode || !(status?.sharedGameWallet || status?.localMatka))) { setNotice('Chicken Road is available in practice mode only.'); return; }
     if (!unlocked) {
       go('wallet');
       setNotice('Games unlock honge jab admin ₹200 ya zyada ki deposit UTR approve karega.');
       return;
     }
-    if (!status?.settings?.games?.[key]) {
+    if (key !== 'chicken' && !status?.settings?.games?.[key]) {
       setNotice('This game is currently paused.');
       return;
     }
@@ -786,10 +790,12 @@ function Lobby({ player, onLogout, status, refresh }) {
         {['home', 'games'].includes(page) ? (
           <>
             {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
+            {page === 'home' ? <HomeGameStrip games={games} play={play} /> : (
             <div className="sp-section-head">
               <h2>All games</h2>
               <span>{games.length} games</span>
             </div>
+            )}
             <div className="sp-game-grid">
               {games.map(([name, route, key]) => (
                 <button key={key} className="sp-art sp-game" onPointerEnter={() => warmGame(key)} onPointerDown={() => warmGame(key)} onFocus={() => warmGame(key)} onClick={() => play(route, key)} aria-label={name}>
@@ -911,6 +917,10 @@ function Game({ type, cashMode }) {
 
 function Gate({ type, status }) {
   if (type === 'tictactoe') return <Game type={type} />;
+  if (type === 'chicken') {
+    if (!status) return <GameFallback />;
+    return !status.cashMode && status.gameUnlocked && (status.sharedGameWallet || status.localMatka) ? <Game type={type} cashMode={false} /> : <Navigate to="/" replace />;
+  }
   if (type === 'patang' && !status) return <GameFallback />;
   if (status) {
     return status.gameUnlocked && status.settings?.games?.[type] ? (
@@ -1062,8 +1072,8 @@ function Shell() {
         ['/ludo', 'ludo'],
         ['/saanp-seedhi', 'snake'],
         ['/tic-tac-toe', 'tictactoe'],
-        ['/matka', 'matka'],
         ['/chicken-road', 'chicken'],
+        ['/matka', 'matka'],
         ['/matka/:market', 'matka'],
       ].map(([route, type]) => (
         <Route
