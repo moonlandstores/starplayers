@@ -5,7 +5,7 @@ const {hasAccess,reviewDeposit}=require('./access-pass');
 const crypto=require('node:crypto');
 const {isOwner}=require('./owner-auth');
 const {balancePath,balanceOf}=require('./game-wallet');
-const games=['chicken','ludo','aviator','snake','matka','patang'];
+const games=['ludo','aviator','snake','matka','patang','chicken'];
 const defaults={minimum:200,reward:150,referrals:true,games:Object.fromEntries(games.map(x=>[x,true]))};
 const paymentDefaults={holder:'StarPlayers',alias:'starplayers@upi',scanner:'gold',scannerImage:'',enabled:true};
 const configPath='settings/practice', paymentPath='settings/testPayment';
@@ -130,6 +130,7 @@ function adminRoutes({app,store,wrap,auth,adminAuth=auth,rate,adminEmails=[],loc
  app.post('/api/admin/player',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),suspended=req.body.suspended;if(!validId(id)||typeof suspended!=='boolean'||id===req.player.id)throw fail(400,'Invalid target');await store.tx(async t=>{const u=await t.get(playerPath(id));if(!u||u.archived)throw fail(404,'Player not found');if(allow.has(u.email)||u.staffRole==='admin')throw fail(403,'Revoke delegated admin role before suspending');t.set(playerPath(id),{...u,suspended,version:(u.version||0)+1});audit(t,req.player.id,suspended?'suspended':'restored',{target:id});});res.json({ok:true});}));
  app.post('/api/admin/role',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),r=req.body.role;if(!validId(id)||!['player','admin'].includes(r))throw fail(400,'Invalid role');await store.tx(async t=>{const u=await t.get(playerPath(id));if(!u?.password||u.suspended||allow.has(u.email))throw fail(409,'Cannot change this account role');t.set(playerPath(id),{...u,staffRole:r,version:(u.version||0)+1});audit(t,req.player.id,'role_updated',{target:id,role:r});});res.json({ok:true});}));
  app.post('/api/admin/credits',staffAuth,superOnly,rate(30,60000),wrap(async(req,res)=>{const id=idOf(req.body.id),{amount,requestId}=req.body,reason=typeof req.body.reason==='string'?req.body.reason.trim().slice(0,200):'';if(!validId(id)||!Number.isSafeInteger(amount)||amount<1||amount>100000||!reason||typeof requestId!=='string'||! /^[a-zA-Z0-9_-]{16,80}$/.test(requestId))throw fail(400,'Enter test credits, reason and unique request ID');const op=`adjust_${req.player.id}_${requestId}`;await store.tx(async t=>{const [u,prior]=await Promise.all([t.get(playerPath(id)),t.get(`practiceOps/${op}`)]);if(prior){if(prior.id!==id||prior.amount!==amount||prior.reason!==reason)throw fail(409,'Request already used');return;}if(!u?.password||u.suspended||u.archived)throw fail(409,'Player unavailable');t.set(playerPath(id),{...u,adjustments:(u.adjustments||0)+amount});t.set(`practiceOps/${op}`,{id,amount,reason});event(t,op,'admin_test_credit',amount,{playerId:id,reason});audit(t,req.player.id,'test_credit_adjustment',{target:id,amount,reason});});res.json({ok:true});}));
+ require('./finance-overview').routes({app,store,wrap,staffAuth,adm,superOnly,rate});
  require('./admin-desk').routes({app,store,wrap,staffAuth,adm,superOnly,rate,cashEnabled,publicRow,verifyOwnerPassword,audit});
  require('./test-withdrawals').routes({app,store,wrap,aut,staffAuth,adm,rate,audit,cashEnabled});
  require('./admin-reports').routes({app,store,wrap,staffAuth,adm,superOnly,localReset});

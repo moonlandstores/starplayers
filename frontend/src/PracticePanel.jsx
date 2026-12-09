@@ -2,7 +2,7 @@ import {UtrDesk,DepositAttemptsDesk,CustomerReport,FactoryReset,useDirectory} fr
 import {launchUpiApp} from './upiLaunch.js';
 import AdminLayout from './AdminLayout';
 import {CouponPanel,AdminRewards} from './rewards/Rewards.jsx';
-import TicTacToeAdmin from './TicTacToeAdmin.jsx';
+import FinanceOverview from './FinanceOverview.jsx';
 import {AdminSupport} from './support/Support.jsx';
 import {ADMIN_ROOT,adminPage} from './adminNavigation.js';
 import React,{useState,useEffect,useRef} from 'react';
@@ -70,11 +70,9 @@ export function AdminPanel({onLogout,onUnauthorized}){
  if(!tabs.includes('support'))tabs.push('support');
  if(superAdmin&&!data.cashWithdrawalsEnabled&&!tabs.includes('rewards'))tabs.push('rewards');
  labels.rewards='Bonuses & Coupons';
- if(superAdmin&&!tabs.includes('tictactoe'))tabs.push('tictactoe');
- labels.tictactoe='Tic Tac Toe';
  const gameRoute=location.pathname.startsWith(adminPage('games')+'/')?location.pathname.slice(adminPage('games').length+1):null;
  const path=location.pathname.replace(/\/+$/,'');
- const validGame=['ludo','snake','matka','aviator','patang'].includes(gameRoute);
+ const validGame=['ludo','snake','matka','aviator','patang','chicken'].includes(gameRoute)||(superAdmin&&gameRoute==='tictactoe');
  const tab=path===ADMIN_ROOT?'overview':validGame?'games':tabs.find(k=>path===adminPage(k));
  const allPlayers=new Map(directory.items.map(p=>[p.id,p]));
  data.players.forEach(p=>allPlayers.set(p.id,{...allPlayers.get(p.id),...p}));
@@ -84,7 +82,6 @@ export function AdminPanel({onLogout,onUnauthorized}){
    title={tab==='overview'?'Dashboard':labels[tab]||'Page unavailable'} role={superAdmin?'Super Admin':'Admin'}
    pending={data.pending} pendingPartial={data.pendingPartial} liveState={liveState} onLogout={onLogout} onRefresh={()=>action(async()=>{})} busy={busy} message={message}>
    <section className="sp-panel">
-   {tab==='tictactoe'&&superAdmin&&<TicTacToeAdmin/>}
    {tab==='support'&&<AdminSupport/>}
    {tab==='rewards'&&<AdminRewards/>}
    {!tab&&<p>This page is unavailable for this account. <Link to={ADMIN_ROOT}>Open dashboard</Link></p>}
@@ -96,6 +93,7 @@ export function AdminPanel({onLogout,onUnauthorized}){
      ['Unread Support',data.pending?.support,'support','Conversations to read']
    ].map(([label,value,page,description])=><Link className={'aw-metric'+(page!=='players'&&value>0?' aw-metric-attention':'')} key={page} to={adminPage(page)}><span className="aw-metric-label">{label}<span aria-hidden="true">↗</span></span><strong>{value==null?'—':format(value)+(data.pendingPartial?.[page]?'+':'')}</strong><small>{description}</small></Link>)}</div>
    <p className="sp-note">Recent customers covers up to {data.limits.players} accounts. Counts update every 5 seconds while this tab is visible. A + indicates a lower bound; — means the count is unavailable.</p></>}
+   {tab==='overview'&&superAdmin&&<FinanceOverview/>}
    {tab==='settings'&&superAdmin&&<FactoryReset/>}
  {tab==='bulk'&&superAdmin&&data.localReset?<BulkBonus onComplete={()=>reload(true)}/>:tab==='performance'||tab==='manual'?<AdminReports key={tab} kind={tab}/>:tab==='withdrawals'?<WithdrawalReview cash={data.cashWithdrawalsEnabled} rows={data.withdrawals} reload={()=>reload(true)}/>:tab==='banners'?<BannerManager/>:tab==='deposit attempts'?<DepositAttemptsDesk/>:tab==='deposits'?<UtrDesk cash={data.cashWithdrawalsEnabled} players={data.players} latest={data.deposits} busy={busy} action={action}/>:tab==='games'?<AdminGames selected={gameRoute} availability={data.gameAvailability} superAdmin={superAdmin} busy={busy} localReports={data.localUserEdit} onToggle={(game,enabled)=>action(()=>api('/admin/game-availability',{game,enabled}))}/>:tab==='players'?<><h2>Customers</h2><p>Total registered customers · {directory.loading?'…':[...allPlayers.values()].filter(p=>p.verified&&!p.archived).length}</p><p>{directory.error||(directory.loading?'Loading directory…':rows.length+' matching customers')}</p>
  <select aria-label="Sort customers" value={sort} onChange={e=>setSort(e.target.value)}><option value="new">Newest</option><option value="old">Oldest</option></select>
