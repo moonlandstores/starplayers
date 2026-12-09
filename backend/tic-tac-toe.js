@@ -8,7 +8,7 @@ const error=m=>{throw Error(m)};
 function makeGame({now=Date.now,pick=()=>randomInt(2),publish=()=>{},settings=defaults}={}){
  const users=new Map(), queue=new Map(), matches=new Map(), active=new Map(); let config={...settings};
  function player(id,name){if(!users.has(id)){if(users.size>=10000)error('Game is at capacity. Try later.');users.set(id,{name:String(name||'Player').slice(0,40),points:INITIAL,seen:now()});}const u=users.get(id);u.seen=now();return u;}
- const name=id=>id===BOT?'Expert Bot':users.get(id)?.name||'Player';
+ const name=id=>id===BOT?'Bot':users.get(id)?.name||'Player';
  const table=v=>{if(!TABLES.includes(v))error('Choose a valid table.');return v;};
  function view(id){const m=matches.get(active.get(id)),q=queue.get(id);return {settings:{...config},points:users.get(id)?.points??INITIAL,tables:TABLES,waiting:q?{entry:q.entry,until:q.until}:null,available:m?[]:[...queue.values()].filter(x=>x.id!==id&&x.until>now()&&users.get(x.id)?.points>=x.entry).slice(0,60).map(x=>({id:x.key,name:name(x.id),entry:x.entry})),match:m?{id:m.id,entry:m.entry,fee:m.fee,board:m.board.slice(),players:m.ids.map((p,i)=>({name:name(p),mark:i?'O':'X',bot:p===BOT,you:p===id})),turn:m.turn,deadline:m.deadline,revision:m.rev,result:m.result,rematch:m.rematch.has(id),otherReady:m.ids.some(p=>p!==id&&m.rematch.has(p)),mode:m.ids.includes(BOT)?'bot':'online'}:null,serverNow:now()};}
  const emit=ids=>publish(ids);
