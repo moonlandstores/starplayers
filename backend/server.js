@@ -773,6 +773,7 @@ function createApp({
   const ticTacToe = require('./tic-tac-toe').install({app,store,wrap,auth,adminAuth,rate,isSuperAdmin});
   app.locals.attachTicTacToeSocket = ticTacToe.attachSocket;
 
+  require('./chicken-road').install({app,store,wrap,auth,rate,isAdmin,isSuperAdmin});
   app.use('/api', (req, res) => res.status(404).json({ message: 'Endpoint unavailable in practice mode.' }));
   app.use('/control-vault-2df604624a', (req, res, next) => {
     res.set('Cache-Control', 'no-store');

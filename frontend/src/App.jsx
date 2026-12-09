@@ -24,6 +24,7 @@ import {
 } from './practice.js';
 
 const gameModules = {
+  chicken: () => import('./games/chicken/ChickenRoad.jsx'),
   patang: () => import('./games/patang/PatangGame.jsx'),
   aviator: () => import('./games/aviator/AviatorGame.jsx'),
   ludo: () => import('./games/ludo/LudoGame.jsx'),
@@ -31,6 +32,7 @@ const gameModules = {
   tictactoe: () => import('./games/tictactoe/TicTacToe.jsx'),
   matka: () => import('./games/matka/MatkaGame.jsx'),
 };
+const ChickenRoad = lazy(gameModules.chicken);
 const PatangGame = lazy(gameModules.patang);
 const AviatorGame = lazy(gameModules.aviator);
 const LudoGame = lazy(gameModules.ludo);
@@ -421,6 +423,7 @@ const games = [
   ['Aviator', '/aviator', 'aviator'],
   ['Snakes and Ladders', '/saanp-seedhi', 'snake'],
   ['Matka', '/matka', 'matka'],
+  ['Chicken Road', '/chicken-road', 'chicken'],
   ['Tic Tac Toe', '/tic-tac-toe', 'tictactoe'],
 ];
 
@@ -893,7 +896,7 @@ function Game({ type, cashMode }) {
 
   return (
     <Suspense fallback={<GameFallback />}>
-      {type === 'tictactoe' ? <TicTacToe onExit={() => navigate('/')} /> : type === 'patang' ? <PatangGame onExit={exit} /> : type === 'aviator' ? (
+      {type === 'chicken' ? <ChickenRoad onExit={exit} /> : type === 'tictactoe' ? <TicTacToe onExit={() => navigate('/')} /> : type === 'patang' ? <PatangGame onExit={exit} /> : type === 'aviator' ? (
         <AviatorGame key={String(cashMode)} cashMode={cashMode} walletCoins={coins} onWalletChange={update} onExit={exit} />
       ) : type === 'ludo' ? (
         <LudoGame onExit={exit} />
@@ -1060,6 +1063,7 @@ function Shell() {
         ['/saanp-seedhi', 'snake'],
         ['/tic-tac-toe', 'tictactoe'],
         ['/matka', 'matka'],
+        ['/chicken-road', 'chicken'],
         ['/matka/:market', 'matka'],
       ].map(([route, type]) => (
         <Route

@@ -1,0 +1,4 @@
+Chromium offline fixture: desktop start/GO/finish/reset, deterministic collision, mobile widths 320–430, remount/resume, zero page errors: PASS
+Baseline installer check/apply/check: PASS
+Integrated JSX/JS parser: PASS
+Live Render, physical mobile, full build: NOT TESTED

@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: shared practice balance and idempotent entry, go, finish
+ok 1 - shared practice balance and idempotent entry, go, finish
+  ---
+  duration_ms: 7.042723
+  type: 'test'
+  ...
+# Subtest: collision ends round with no credit
+ok 2 - collision ends round with no credit
+  ---
+  duration_ms: 0.813881
+  type: 'test'
+  ...
+# Subtest: cash mode blocked
+ok 3 - cash mode blocked
+  ---
+  duration_ms: 0.794004
+  type: 'test'
+  ...
+# Subtest: invalid amount and user restrictions
+ok 4 - invalid amount and user restrictions
+  ---
+  duration_ms: 1.16677
+  type: 'test'
+  ...
+# Subtest: concurrent start and finish only once
+ok 5 - concurrent start and finish only once
+  ---
+  duration_ms: 1.860532
+  type: 'test'
+  ...
+# Subtest: admin maintenance prevents starts; active rounds can finish
+ok 6 - admin maintenance prevents starts; active rounds can finish
+  ---
+  duration_ms: 0.688383
+  type: 'test'
+  ...
+# Subtest: round state restored with new engine
+ok 7 - round state restored with new engine
+  ---
+  duration_ms: 0.450023
+  type: 'test'
+  ...
+# Subtest: 15 easy multipliers match reference
+ok 8 - 15 easy multipliers match reference
+  ---
+  duration_ms: 1.137213
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 108.249873

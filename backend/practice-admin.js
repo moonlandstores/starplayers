@@ -5,7 +5,7 @@ const {hasAccess,reviewDeposit}=require('./access-pass');
 const crypto=require('node:crypto');
 const {isOwner}=require('./owner-auth');
 const {balancePath,balanceOf}=require('./game-wallet');
-const games=['ludo','aviator','snake','matka','patang'];
+const games=['chicken','ludo','aviator','snake','matka','patang'];
 const defaults={minimum:200,reward:150,referrals:true,games:Object.fromEntries(games.map(x=>[x,true]))};
 const paymentDefaults={holder:'StarPlayers',alias:'starplayers@upi',scanner:'gold',scannerImage:'',enabled:true};
 const configPath='settings/practice', paymentPath='settings/testPayment';
