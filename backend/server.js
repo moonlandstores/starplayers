@@ -407,7 +407,7 @@ function createApp({
     return (req, res, next) => {
       const t = now();
       const k = `${req.path==='/api/patang'?req.method+' ':''}${req.path}:${
-        (req.path.startsWith('/api/board-live/') || req.path==='/api/patang') && req.player?.id ? req.player.id : req.ip
+        (req.path.startsWith('/api/board-live/') || req.path.startsWith('/api/chicken/') || req.path==='/api/patang') && req.player?.id ? req.player.id : req.ip
       }`;
       if (buckets.size > 10000) {
         for (const [bk, bv] of buckets) if (bv.until <= t) buckets.delete(bk);
@@ -773,7 +773,26 @@ function createApp({
   const ticTacToe = require('./tic-tac-toe').install({app,store,wrap,auth,adminAuth,rate,isSuperAdmin});
   app.locals.attachTicTacToeSocket = ticTacToe.attachSocket;
 
-  require('./chicken-road').install({app,store,wrap,auth,rate,isAdmin,isSuperAdmin});
+  // Cache only a routing hint (not authentication). Every action revalidates
+  // the actual session document and player inside its atomic transaction.
+  const chickenSessionHints = new Map();
+  async function chickenActionAuth(req,res,next){
+    const token=cookie(req);
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw fail(401,'Login required');
+    const key=sessionPath(token);
+    let hint=chickenSessionHints.get(key);
+    if(!hint||hint.until<=now()){
+      const {session}=await readSession(req);
+      if(session.version===undefined)throw fail(401,'Session expired');
+      hint={id:session.id,until:Math.min(session.expires,now()+300000)};
+      if(chickenSessionHints.size>=2048)chickenSessionHints.delete(chickenSessionHints.keys().next().value);
+      chickenSessionHints.set(key,hint);
+    }
+    req.player={id:hint.id};
+    req.chickenSessionPath=key;
+    next();
+  }
+  require('./chicken-road').install({app,store,wrap,auth,actionAuth:chickenActionAuth,rate,isAdmin,isSuperAdmin});
   app.use('/api', (req, res) => res.status(404).json({ message: 'Endpoint unavailable in practice mode.' }));
   app.use('/control-vault-2df604624a', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
