@@ -15,6 +15,7 @@ const UserSupport = lazy(() => import('./support/Support.jsx').then(m => ({defau
 import { defaultBanners, bannerSrc } from './BannerManager.jsx';
 import { syncGrants } from './practice';
 import { connectSocket, disconnectSocket } from './socket.js';
+import { createRouteLoader, scheduleRoutePreloads } from './routePreload.mjs';
 import {
   api,
   readPractice,
@@ -36,16 +37,18 @@ const gameModules = {
   tictactoe: () => import('./games/tictactoe/TicTacToe.jsx'),
   matka: () => import('./games/matka/MatkaGame.jsx'),
 };
-const ChickenRoad = lazy(gameModules.chicken);
-const PatangGame = lazy(gameModules.patang);
-const AviatorGame = lazy(gameModules.aviator);
-const LudoGame = lazy(gameModules.ludo);
-const SnakeGame = lazy(gameModules.snake);
-const TicTacToe = lazy(gameModules.tictactoe);
-const MatkaGame = lazy(gameModules.matka);
+const loadGame = createRouteLoader(gameModules);
+const ChickenRoad = lazy(() => loadGame('chicken'));
+const PatangGame = lazy(() => loadGame('patang'));
+const AviatorGame = lazy(() => loadGame('aviator'));
+const LudoGame = lazy(() => loadGame('ludo'));
+const SnakeGame = lazy(() => loadGame('snake'));
+const TicTacToe = lazy(() => loadGame('tictactoe'));
+const MatkaGame = lazy(() => loadGame('matka'));
 
 function warmGame(key) {
-  if (gameModules[key]) gameModules[key]().catch(() => {});
+  if (key === 'ludo') preloadLudoAssets();
+  return loadGame(key).catch(() => {});
 }
 function readAccess() {
   return Promise.all([withTimeout(api('/practice/status'),7000), withTimeout(api('/health'),7000)])
@@ -55,21 +58,16 @@ function Opening() {
   return <main className="sp-entry" aria-busy="true"><strong>☆ StarPlayers</strong><progress aria-label="Loading StarPlayers" /></main>;
 }
 
-const LUDO_PRELOAD_IMAGES = [
-  '/images/LudoImages/board.jpg',
-  '/images/LudoImages/panel-red.png',
-  '/images/LudoImages/panel-green.png',
-  '/images/LudoImages/panel-blue.png',
-  '/images/LudoImages/panel-yellow.png',
-];
-
+// Only preload the lobby background on entry; board and panels are large
+// and are fetched normally when the match view actually needs them.
+let ludoBackground;
 function preloadLudoAssets() {
-  if (typeof Image === 'undefined') return;
-  for (const src of LUDO_PRELOAD_IMAGES) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = src;
-  }
+  if (typeof Image === 'undefined' || ludoBackground || navigator.connection?.saveData) return;
+  const img = new Image();
+  ludoBackground = img;
+  img.decoding = 'async';
+  img.onerror = () => { ludoBackground = undefined; };
+  img.src = '/images/LudoImages/bg1.jpg';
 }
 
 function BrandLogo({ height = 46 }) {
@@ -431,7 +429,7 @@ const games = [
   ['Chicken Road', '/chicken-road', 'chicken'],
 ];
 
-function GameCarousel({ play, showGames }) {
+function GameCarousel({ play, showGames, warm }) {
   const [config, setConfig] = useState(defaultBanners);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -489,6 +487,9 @@ function GameCarousel({ play, showGames }) {
     >
       <button
         className={'sp-art sp-hero ' + (active.image ? 'sp-uploaded-hero' : feature ? 'sp-feature' : '')}
+        onPointerDown={() => target && warm?.(target[2])}
+        onPointerEnter={() => target && warm?.(target[2])}
+        onFocus={() => target && warm?.(target[2])}
         onClick={() => (target ? play(target[1], target[2]) : showGames())}
         aria-label={active.title}
         key={active.id}
@@ -707,7 +708,6 @@ function Lobby({ player, onLogout, status, refresh }) {
 
   useEffect(() => {
     refreshGameWallet().catch(() => {});
-    preloadLudoAssets();
     const sync = () => setCoins(readPractice());
     window.addEventListener('storage', sync);
     window.addEventListener('wallet:updated', sync);
@@ -725,14 +725,17 @@ function Lobby({ player, onLogout, status, refresh }) {
     window.scrollTo(0, 0);
   };
 
+  const available = key => key==='tictactoe' ? true : unlocked && (key==='chicken' ? !status?.cashMode && !!(status?.sharedGameWallet||status?.localMatka) : !!status?.settings?.games?.[key]);
+  const warmAvailable = key => { if (available(key)) return warmGame(key); };
+  const preloadKeys = games.map(g => g[2]).filter(available).join(',');
   useEffect(() => {
-    if (!unlocked || !status?.settings?.games?.patang || navigator.connection?.saveData) return;
-    const timer = setTimeout(() => warmGame('patang'), 150);
-    return () => clearTimeout(timer);
-  }, [unlocked, status?.settings?.games?.patang]);
+    if (page !== 'home' && page !== 'games') return;
+    // Load one route at a time after the lobby paints. Cancel queued work on exit.
+    return scheduleRoutePreloads(preloadKeys.split(',').filter(Boolean), warmGame);
+  }, [page, preloadKeys]);
 
   const play = (route, key) => {
-    if (key === 'tictactoe') { navigate(route); return; }
+    if (key === 'tictactoe') { warmGame(key); navigate(route); return; }
     if (key === 'chicken' && (status?.cashMode || !(status?.sharedGameWallet || status?.localMatka))) { setNotice('Chicken Road is available in practice mode only.'); return; }
     if (!unlocked) {
       go('wallet');
@@ -743,14 +746,14 @@ function Lobby({ player, onLogout, status, refresh }) {
       setNotice('This game is currently paused.');
       return;
     }
-    if (key === 'ludo') preloadLudoAssets();
+    warmGame(key);
     navigate(route);
   };
 
   const balance = !status ? '—' : status.cashMode
     ? (cash ? paise(cash.cashPaise) : '—')
     : new Intl.NumberFormat('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}).format(Number.isFinite(Number(coins)) ? Number(coins) : 0);
-  const available = key => key==='tictactoe' ? true : unlocked && (key==='chicken' ? !status?.cashMode && !!(status?.sharedGameWallet||status?.localMatka) : !!status?.settings?.games?.[key]);
+
   return (
     <main className="sp-lobby gold-lobby">
       <header className="sp-lobby-head">
@@ -764,9 +767,9 @@ function Lobby({ player, onLogout, status, refresh }) {
       <div className="sp-lobby-content">
         {page==='wallet' && notice && !unlocked && <p role="status" className="sp-message">{notice}</p>}
         {['home', 'games'].includes(page) ? <>
-          {page==='home' && <><GameCarousel play={play} showGames={()=>browse()}/><Announcement onSupport={()=>navigate('/support')}/><GameShortcuts games={games} play={play} onPopular={browse}/></>}
+          {page==='home' && <><GameCarousel play={play} showGames={()=>browse()} warm={warmAvailable}/><Announcement onSupport={()=>navigate('/support')}/><GameShortcuts games={games} play={play} onPopular={browse}/></>}
           {notice && <p role="status" className="sp-message">{notice}</p>}
-          <GameGallery key={page} games={games} play={play} available={available} warm={warmGame} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
+          <GameGallery key={page} games={games} play={play} available={available} warm={warmAvailable} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
           {page==='home' && <><ReferBanner onClick={()=>go('refer')}/><InstallButton/><ActivityPanels player={player} cashMode={!!status?.cashMode}/></>}
         </> : page==='profile' ? <GoldProfile player={player} balance={balance} cashMode={!!status?.cashMode} go={go} admin={status?.admin} onAdmin={()=>navigate(ADMIN_ROOT)} onLogout={onLogout} onPassword={()=>navigate('/password')} onSupport={()=>navigate('/support')}/> : page==='refer' ? <><ReferHeading/><PracticePanel key="refer" player={player} status={status} refresh={refresh} section="refer" gameCoins={coins}/></> : status?.cashMode && page==='wallet' ? (
           <section className="sp-panel sp-wallet-panel"><GoldWalletCard title={walletTab==='withdrawal'?'Withdrawal':walletTab==='coupon'?'Rewards':'Deposit'} balance={cash?paise(cash.cashPaise):'Syncing…'}>{cash&&<div className="sp-wallet-details"><span>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</span><span>Pending ₹{(cash.heldPaise/100).toFixed(2)}</span></div>}</GoldWalletCard>
