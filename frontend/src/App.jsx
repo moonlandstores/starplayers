@@ -4,7 +4,9 @@ import BankWithdrawal from './BankWithdrawal.jsx';
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import './App.css';
-import HomeGameStrip from './HomeGameStrip.jsx';
+import { GoldBrand, SupportButton, Announcement, GameShortcuts, GameGallery, ReferBanner, ActivityPanels, GoldProfile, ReferHeading, InstallButton } from './GoldLobby.jsx';
+import { CouponPanel } from './rewards/Rewards.jsx';
+import './gold-lobby.css';
 import './games/patang/tile.css';
 import { PracticePanel } from './PracticePanel.jsx';
 const AdminPortal = lazy(() => import('./AdminPortal.jsx'));
@@ -223,7 +225,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
 
   return (
     <div
-      className="sp-auth-page"
+      className="sp-auth-page gold-auth"
       style={{
         backgroundImage:
           'linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.9)), url("/images/StarPlayers-bg1.jpg")',
@@ -253,7 +255,7 @@ function AuthPage({ onLogin, reset = false, signup = false }) {
           ← Home
         </button>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
-          <BrandLogo height={54} />
+          <GoldBrand />
         </div>
         <h2 style={{ textAlign: 'center', color: '#facc15' }}>
           {({ login: 'Sign in', signup: 'Create account', forgot: 'Forgot password', reset: 'Set your password' })[mode]}
@@ -490,7 +492,7 @@ function GameCarousel({ play, showGames }) {
         aria-label={active.title}
         key={active.id}
       >
-        <img src={bannerSrc(active)} alt={active.title} />
+        <img src={active.image ? bannerSrc(active) : `/images/gold/hero-${['hero','ludo','aviator','snake','matka','patang','tictactoe','chicken'].includes(active.asset) ? active.asset : 'hero'}.webp`} alt={active.title} decoding="async" />
         {feature && (
           <span className="sp-feature-caption">
             <small>FEATURED GAME</small>
@@ -573,8 +575,8 @@ function NavIcon({ name }) {
 
 const navItems = [
   ['home', 'Home'],
-  ['games', 'Games'],
   ['wallet', 'Wallet'],
+  ['coupon', 'Rewards'],
   ['refer', 'Refer'],
   ['profile', 'Profile'],
 ];
@@ -583,8 +585,8 @@ function LobbyNav({ page, go }) {
   return (
     <nav className="sp-lobby-nav" aria-label="Main navigation">
       {navItems.map(([p, label]) => (
-        <button key={p} aria-current={page === p ? 'page' : undefined} onClick={() => go(p)}>
-          <NavIcon name={p} />
+        <button key={p} className={p === 'coupon' ? 'gold-reward-nav' : undefined} aria-current={page === p ? 'page' : undefined} onClick={() => go(p)}>
+          {p === 'coupon' ? <span className="gold-wheel"><NavIcon name="refer" /></span> : <NavIcon name={p} />}
           {label}
         </button>
       ))}
@@ -595,6 +597,8 @@ function LobbyNav({ page, go }) {
 function GuestLobby() {
   const navigate = useNavigate();
   const [page, setPage] = useState('home');
+  const [category, setCategory] = useState('popular');
+  const browse = (id='popular') => {setCategory(id);go('games');};
   const [menu, setMenu] = useState(false);
   const [prompt, setPrompt] = useState(false);
   const auth = (mode) => navigate('/' + mode + location.search);
@@ -617,12 +621,10 @@ function GuestLobby() {
   }, [prompt]);
 
   return (
-    <main className="sp-lobby sp-guest">
+    <main className="sp-lobby sp-guest gold-lobby">
       <header className="sp-lobby-head">
-        <button aria-label="Menu" onClick={() => setMenu((v) => !v)}>
-          ☰
-        </button>
-        <strong className="sp-brand"><span className="sp-brand-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polygon points="12.000,1.500 14.645,8.359 21.986,8.755 16.280,13.391 18.172,20.495 12.000,16.500 5.828,20.495 7.720,13.391 2.014,8.755 9.355,8.359" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></span><span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
+        <GoldBrand />
+        <SupportButton onClick={() => setPrompt(true)} />
         <div className="sp-guest-actions">
           <button onClick={() => auth('login')}>Login</button>
           <button className="sp-join" onClick={() => auth('signup')}>
@@ -639,36 +641,9 @@ function GuestLobby() {
         </div>
       )}
       <div className="sp-lobby-content">
-        {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
-        {page === 'home' ? <> <HomeGameStrip games={games} play={play} /><p className="sp-home-guest-note">First deposit: ₹200 or more</p></> : (
-        <div className="sp-section-head">
-          <h2>Explore games</h2>
-          <span>First deposit: ₹200 or more</span>
-        </div>
-        )}
-        <div className="sp-game-grid">
-          {games.map(([name, route, key]) => (
-            <button
-              key={key}
-              className="sp-art sp-game"
-              onClick={play}
-              aria-label={name + ' — sign in to play'}
-            >
-              <img src={key === 'tictactoe' ? '/images/lobby-tictactoe.svg' : key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
-              {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
-              <span className="sp-game-state">🔒 Locked</span>
-            </button>
-          ))}
-        </div>
-        {page === 'home' && (
-          <button
-            className="sp-art sp-invite"
-            onClick={() => auth('signup')}
-            aria-label="Create account to invite friends"
-          >
-            <img src="/images/lobby-invite.webp" alt="Invite friends" loading="lazy" decoding="async" />
-          </button>
-        )}
+        {page === 'home' && <><GameCarousel play={play} showGames={()=>browse()} /><Announcement onSupport={() => setPrompt(true)} /><GameShortcuts games={games} play={play} onPopular={browse}/></>}
+        <GameGallery key={page} games={games} play={play} available={() => false} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
+        {page === 'home' && <><ReferBanner onClick={() => auth('signup')}/><InstallButton/><ActivityPanels/></>}
         <p className="sp-guest-note">
           Already registered? <button onClick={() => auth('login')}>Sign in</button>
         </p>
@@ -706,6 +681,9 @@ function Lobby({ player, onLogout, status, refresh }) {
   const navigate = useNavigate();
   const [coins, setCoins] = useState(readPractice);
   const [page, setPage] = useState('home');
+  const [category, setCategory] = useState('popular');
+  const browse = (id='popular') => {setCategory(id);go('games');};
+  const [walletTab, setWalletTab] = useState('deposit');
   const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState('');
   const unlocked = !!status?.gameUnlocked;
@@ -738,8 +716,9 @@ function Lobby({ player, onLogout, status, refresh }) {
     };
   }, []);
 
-  const go = (p) => {
-    setPage(p);
+  const go = (p, tab = 'deposit') => {
+    setWalletTab(p === 'coupon' ? 'coupon' : tab);
+    setPage(p === 'coupon' ? 'wallet' : p);
     setMenu(false);
     setNotice('');
     window.scrollTo(0, 0);
@@ -767,93 +746,34 @@ function Lobby({ player, onLogout, status, refresh }) {
     navigate(route);
   };
 
+  const balance = status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : Number(coins).toLocaleString('en-IN')+' pts';
+  const available = key => key==='tictactoe' ? true : unlocked && (key==='chicken' ? !status?.cashMode && !!(status?.sharedGameWallet||status?.localMatka) : !!status?.settings?.games?.[key]);
   return (
-    <main className="sp-lobby">
+    <main className="sp-lobby gold-lobby">
       <header className="sp-lobby-head">
-        <div className="sp-account-menu-anchor" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
-          <button aria-label="Menu" aria-expanded={menu} aria-controls="sp-account-menu" onClick={() => setMenu(v=>!v)}>☰</button>
-          {menu && <div id="sp-account-menu" className="sp-lobby-menu sp-account-menu">
-            <div className="sp-account-menu-title">Account</div>
-            {status?.admin && <button onClick={() => {setMenu(false);navigate(ADMIN_ROOT);}}><span aria-hidden="true">⚙</span> Admin panel</button>}
-            <button onClick={() => {setMenu(false);navigate('/support');}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v2a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2m18 1v2a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2m0 3v2a4 4 0 0 1-4 4h-4"/></svg><span>Live Support</span><span className="sp-account-chevron" aria-hidden="true">›</span></button>
-            <button className="sp-account-logout" onClick={()=>{setMenu(false);onLogout();}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg><span>Logout</span></button>
-          </div>}
-        </div>
-        <strong className="sp-brand"><span className="sp-brand-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polygon points="12.000,1.500 14.645,8.359 21.986,8.755 16.280,13.391 18.172,20.495 12.000,16.500 5.828,20.495 7.720,13.391 2.014,8.755 9.355,8.359" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg></span><span className="sp-brand-word"><span className="sp-brand-gold">S</span><span className="sp-brand-silver">tar</span><span className="sp-brand-gold">P</span><span className="sp-brand-silver">layers</span></span></strong>
+        <GoldBrand />
         <button className="sp-balance" onClick={() => go('wallet')}>
-          {status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : '₹'+Number(coins).toLocaleString('en-IN')}
+          <small>{status?.cashMode ? 'Balance' : 'Play balance'}</small>{balance}
         </button>
+        <SupportButton onClick={() => navigate('/support')}/>
       </header>
 
       <div className="sp-lobby-content">
         {page==='wallet' && notice && !unlocked && <p role="status" className="sp-message">{notice}</p>}
-        {['home', 'games'].includes(page) ? (
-          <>
-            {page === 'home' && <GameCarousel play={play} showGames={() => go('games')} />}
-            {page === 'home' ? <HomeGameStrip games={games} play={play} /> : (
-            <div className="sp-section-head">
-              <h2>All games</h2>
-              <span>{games.length} games</span>
-            </div>
-            )}
-            <div className="sp-game-grid">
-              {games.map(([name, route, key]) => (
-                <button key={key} className="sp-art sp-game" onPointerEnter={() => warmGame(key)} onPointerDown={() => warmGame(key)} onFocus={() => warmGame(key)} onClick={() => play(route, key)} aria-label={name}>
-                  <img src={key === 'tictactoe' ? '/images/lobby-tictactoe.svg' : key === 'patang' ? '/images/lobby-patang.webp' : '/images/lobby-' + key + '.webp'} alt={name} loading="lazy" decoding="async" />
-                  {key === 'patang' && <strong className="pu-tile-name">Patang Udaan</strong>}
-                  {key !== 'tictactoe' && (!unlocked || !status?.settings?.games[key]) ? (
-                    <span className="sp-game-state">{!unlocked ? '🔒 Locked' : 'Paused'}</span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-            {notice && (
-              <p role="status" className="sp-message">
-                {notice}{' '}
-              </p>
-            )}
-            {page === 'home' && (
-              <button
-                className="sp-art sp-invite"
-                aria-label="Invite friends now"
-                onClick={() => go('refer')}
-              >
-                <img src="/images/lobby-invite.webp" alt="Refer & Earn — Invite Now" loading="lazy" decoding="async" />
-              </button>
-            )}
-          </>
-        ) : page === 'profile' ? (
-          <section className="sp-panel">
-            <h2>My profile</h2>
-            <p>{player.name}</p>
-            <p>User ID: {player.username}</p>
-            <p>Email: {player.email}</p>
-            <p>Mobile: {player.phone}</p>
-            <div className="sp-actions">
-              <button onClick={() => navigate('/password')}>Change password</button>
-              {status?.admin && <button onClick={() => navigate(ADMIN_ROOT)}>Admin panel</button>}
-              <button onClick={onLogout}>Logout</button>
-            </div>
-          </section>
-        ) : status?.cashMode && page==='wallet' ? (
+        {['home', 'games'].includes(page) ? <>
+          {page==='home' && <><GameCarousel play={play} showGames={()=>browse()}/><Announcement onSupport={()=>navigate('/support')}/><GameShortcuts games={games} play={play} onPopular={browse}/></>}
+          {notice && <p role="status" className="sp-message">{notice}</p>}
+          <GameGallery key={page} games={games} play={play} available={available} warm={warmGame} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
+          {page==='home' && <><ReferBanner onClick={()=>go('refer')}/><InstallButton/><ActivityPanels player={player}/></>}
+        </> : page==='profile' ? <GoldProfile player={player} balance={balance} go={go} admin={status?.admin} onAdmin={()=>navigate(ADMIN_ROOT)} onLogout={onLogout} onPassword={()=>navigate('/password')} onSupport={()=>navigate('/support')}/> : page==='refer' ? <><ReferHeading/><PracticePanel key="refer" player={player} status={status} refresh={refresh} section="refer" gameCoins={coins}/></> : status?.cashMode && page==='wallet' ? (
           <section className="sp-panel"><h2>Wallet</h2>
-            {cash ? <><p>Available ₹{(cash.cashPaise/100).toFixed(2)}</p>
-              <p>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</p>
-              <p>Withdrawal pending ₹{(cash.heldPaise/100).toFixed(2)}</p></> : <p>Syncing wallet…</p>}
-            <CashDeposits/><BankWithdrawal key={player._id} />
+            {cash ? <><p>Available ₹{(cash.cashPaise/100).toFixed(2)}</p><p>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</p><p>Withdrawal pending ₹{(cash.heldPaise/100).toFixed(2)}</p></> : <p>Syncing wallet…</p>}
+            <nav className="sp-actions" aria-label="Wallet sections">{[['deposit','Deposit'],['withdrawal','Withdrawal'],['coupon','Coupon']].map(([k,label])=><button key={k} aria-pressed={walletTab===k} onClick={()=>setWalletTab(k)}>{label}</button>)}</nav>
+            {walletTab==='deposit'?<CashDeposits/>:walletTab==='withdrawal'?<BankWithdrawal key={player._id}/>:<CouponPanel refresh={refresh}/>}
           </section>
-        ) : (
-          <PracticePanel
-            key={page}
-            player={player}
-            status={status}
-            refresh={refresh}
-            section={page}
-            gameCoins={coins}
-          />
-        )}
+        ) : <PracticePanel key={page+walletTab} player={player} status={status} refresh={refresh} section={page} gameCoins={coins} initialTab={walletTab} onTabChange={setWalletTab}/>}
       </div>
-      <LobbyNav page={page} go={go} />
+      <LobbyNav page={page==='wallet'&&walletTab==='coupon'?'coupon':page} go={go} />
     </main>
   );
 }

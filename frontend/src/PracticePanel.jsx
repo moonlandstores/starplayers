@@ -28,9 +28,10 @@ function Scanner({styleName='gold',imageSrc=''}){
  }
  return <div className={'sp-scanner '+styleName} aria-label="Scanner preview"><span>▧</span><strong>QR SCANNER</strong><small>Upload QR image above</small></div>;
 }
-export function PracticePanel({player,status,refresh,section='wallet',gameCoins=0}){
+export function PracticePanel({player,status,refresh,section='wallet',gameCoins=0,initialTab='deposit',onTabChange}){
  const [amount,setAmount]=useState(200),[history,setHistory]=useState([]),[deposits,setDeposits]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[reference,setReference]=useState(''),[method,setMethod]=useState('google-pay-test');
- const [walletTab,setWalletTab]=useState('deposit'),[stage,setStage]=useState(0);
+ const [internalTab,setInternalTab]=useState(initialTab),[stage,setStage]=useState(0);
+ const walletTab=onTabChange?initialTab:internalTab; const setWalletTab=onTabChange||setInternalTab;
  const attempt=useDepositAttempt();
  const validAmount=Number.isSafeInteger(Number(amount))&&Number(amount)>=(200)&&Number.isSafeInteger(Number(amount)*100);
  const link=`${location.origin}/signup?ref=${encodeURIComponent(player.username)}`;
