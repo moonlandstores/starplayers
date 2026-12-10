@@ -1,0 +1,71 @@
+/* V14: compact home categories + vertical announcement ticker. */
+.gold-lobby .gold-announcement.sp-compact-notice {
+  display:flex; align-items:center; gap:7px; min-width:0;
+  min-height:34px; padding:2px 0; box-sizing:border-box;
+}
+.gold-lobby .sp-compact-notice > svg {flex:0 0 20px; width:20px; height:20px;}
+.gold-lobby .sp-compact-notice .sp-notice-window {
+  height:32px; overflow:hidden; flex:1 1 0; min-width:0; position:relative;
+}
+.gold-lobby .sp-compact-notice .sp-notice-track {
+  height:100%; display:flex; flex-direction:column; will-change:transform;
+  animation:sp-notice-up 8s ease-in-out infinite;
+}
+.gold-lobby .sp-compact-notice .sp-notice-line {
+  display:flex; align-items:center; flex:0 0 100%; min-width:0;
+  font-size:clamp(11px,2.9vw,14px); line-height:1.2; font-weight:600;
+  color:#e9e1d3; overflow:hidden; overflow-wrap:anywhere;
+}
+.gold-lobby .sp-compact-notice > button {
+  min-height:30px; flex:0 0 auto; padding:5px 9px; border-radius:6px;
+  font-size:11px; line-height:1.1;
+}
+@keyframes sp-notice-up {
+  0%,43% {transform:translateY(0);}
+  50%,93% {transform:translateY(-100%);}
+  100% {transform:translateY(-200%);}
+}
+.gold-lobby .sp-compact-notice:hover .sp-notice-track,
+.gold-lobby .sp-compact-notice:focus-within .sp-notice-track {animation-play-state:paused;}
+.gold-lobby .gold-shortcuts.gold-category-grid {
+  gap:10px 8px; padding:7px 0 0; overflow:visible;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) {
+  box-sizing:border-box; min-height:96px; padding:4px 4px 7px; gap:3px;
+  justify-content:center; border-radius:9px; transition:filter .18s ease, box-shadow .18s ease;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) img {
+  display:block; flex:none; width:min(100%,72px); height:65px; aspect-ratio:auto;
+  object-fit:contain; margin:-5px 0 0; transform-origin:50% 65%;
+  transition:transform .24s cubic-bezier(.2,.65,.3,1), filter .24s ease;
+}
+.gold-lobby .gold-category-grid .gold-shortcut strong {font-size:clamp(11px,3.15vw,15px); line-height:1.1;}
+.gold-lobby .gold-category-grid .gold-shortcut small {font-size:10px; line-height:1.1;}
+@media(max-width:759px) {
+  .gold-lobby .gold-shortcuts.gold-category-grid {grid-template-columns:repeat(6,minmax(0,1fr));}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) {grid-column:span 2;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n+4):nth-child(-n+6) {min-height:78px; padding:4px 4px 6px;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n+4):nth-child(-n+6) img {width:min(100%,58px); height:44px; margin:0;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(4) {border-radius:9px 0 0 9px; margin-right:-8px;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(5) {border-radius:0; margin-right:-8px;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(6) {border-radius:0 9px 9px 0;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n+7) {grid-column:span 3; flex-direction:row; justify-content:space-evenly; min-height:59px; padding:4px;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n+7) img {width:54px; height:50px; margin:0;}
+}
+@media(min-width:760px) {
+  .gold-lobby .gold-shortcuts.gold-category-grid {grid-template-columns:repeat(8,minmax(0,1fr));}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) {grid-column:span 1; min-height:110px; margin:0; flex-direction:column;}
+}
+@media(hover:hover) and (pointer:fine) {
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:hover {z-index:1; filter:brightness(1.04); box-shadow:inset 0 1px 0 #fff4bc,0 3px 10px #0003;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n):hover img {transform:translateY(-5px) scale(1.08); filter:drop-shadow(0 5px 4px #6c441955);}
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:focus-visible img {transform:translateY(-3px);}
+@media(prefers-reduced-motion:reduce) {
+  .gold-lobby .sp-compact-notice .sp-notice-track {animation:none; will-change:auto;}
+  .gold-lobby .sp-compact-notice .sp-notice-line:first-child {display:none;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n),
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) img {transition:none; transform:none!important;}
+}
+
+.gold-lobby .sp-notice-sr {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;}

@@ -2,6 +2,7 @@ import React,{useState,useEffect} from 'react';
 import { Headphones, Volume2, Download, Gift, Trophy, UserRound, Wallet, ArrowDownToLine, ArrowUpFromLine, History, Ticket, Shield, LogOut, KeyRound, ChevronRight, Copy, Users, Star, X } from 'lucide-react';
 import {api} from './practice.js';
 import {paise} from './lobbyMoney.js';
+import './compact-lobby.css';
 export const gameName=(name,key)=>key==='snake'?'Saanp Seedhi':name;
 export function GoldBrand(){return <strong className="sp-brand gold-brand sp-brand-classic sp-brand-v6">
   <svg className="sp-v6-ornament" viewBox="0 0 220 14" preserveAspectRatio="none" fill="none" aria-hidden="true">
@@ -19,7 +20,10 @@ let deferredInstall=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;window.dispatchEvent(new Event('sp-install-ready'));});
 window.addEventListener('appinstalled',()=>{deferredInstall=null;window.dispatchEvent(new Event('sp-install-ready'));});
 export function InstallButton(){const [help,setHelp]=useState(false),[installed,setInstalled]=useState(()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true);useEffect(()=>{const fn=()=>setInstalled(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true);window.addEventListener('appinstalled',fn);return()=>window.removeEventListener('appinstalled',fn)},[]);if(installed)return null;return <><button className="gold-install" onClick={async()=>{if(deferredInstall){const p=deferredInstall;deferredInstall=null;try{await p.prompt();const result=await p.userChoice;if(result.outcome==='accepted')setInstalled(true);}catch{setHelp(true)}}else setHelp(true)}}><Download size={19}/> Add to Desktop</button>{help&&<div className="sp-auth-overlay" onClick={()=>setHelp(false)}><section className="sp-auth-prompt" role="dialog" aria-modal="true" aria-label="Install StarPlayers" onClick={e=>e.stopPropagation()}><button className="sp-prompt-close" onClick={()=>setHelp(false)} aria-label="Close">×</button><h2>Add StarPlayers to your home screen</h2><p>On iPhone: Safari → Share → Add to Home Screen → Add. On Android or desktop Chrome: browser menu → Install app / Add to home screen, when available.</p><p>Installation needs your confirmation.</p><button onClick={()=>setHelp(false)}>Close</button></section></div>}</>}
-export function Announcement({onSupport}){return <div className="gold-announcement"><Volume2 size={24}/><div><strong>Welcome to StarPlayers</strong><small>Need help with your account? Contact support.</small></div><button onClick={onSupport}>Details</button></div>}
+export function Announcement({onSupport}){
+ const notices=['Welcome to StarPlayers','Need help with your account? Contact support.'];
+ return <div className="gold-announcement sp-compact-notice"><Volume2 size={20} aria-hidden="true"/><div className="sp-notice-window"><span className="sp-notice-sr">{notices.join('. ')}</span><div className="sp-notice-track" aria-hidden="true">{[...notices,notices[0]].map((notice,i)=><span className="sp-notice-line" key={i}>{notice}</span>)}</div></div><button type="button" onClick={onSupport}>Details</button></div>
+}
 export const categories = [
  ['Popular','popular','ludo'],['Lottery','lottery','matka'],['Slots','slots',null],['Sports','sports',null],['Casino','casino',null],['Rummy','rummy',null],['Fishing','fishing',null],['Original','original','chicken']
 ];
