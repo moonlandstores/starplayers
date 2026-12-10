@@ -1,0 +1,8 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');const {dayWindow,rankSettled,installRankings}=require('../lobby-rankings');
+const window=dayWindow(Date.UTC(2026,11,10,12));
+function bet(playerId,betId,stakePaise,deltaPaise,kind='payout',at=window.start+1){return {playerId,betId,game:'aviator',stakePaise,status:({payout:'paid',loss:'lost',refund:'refunded'})[kind],settlementReceipt:{playerId,betId,game:'aviator',kind,deltaPaise,at}};}
+test('IST day boundary',()=>{assert.equal(new Date(window.start).toISOString(),'2026-12-09T18:30:00.000Z');assert.equal(window.end-window.start,86400000);});
+test('top 5 real positive net amounts; losses, refund, repeats and previous days excluded',()=>{const a=bet('a','1',100,900);const records=[a,a,bet('a','2',100,0,'loss'),bet('a','3',100,100,'refund'),bet('a','4',100,900,'payout',window.start-1),...Array.from({length:6},(_,i)=>bet('u'+i,'1',100,200+i*100)),bet('z','1',100,0,'loss'),{playerId:'fake',amount:100000}];const rows=rankSettled(records,window);assert.deepEqual(rows.map(x=>x.netPaise),[700,600,500,400,300]);assert.equal(rows.length,5);assert.equal(rows[0].member,'Member 01');assert.ok(!JSON.stringify(rows).includes('playerId'));});
+test('empty and malformed settlements do not create earnings',()=>{const b=bet('a','1',100,999,'refund');assert.deepEqual(rankSettled([b,{...bet('a','2',100,500),status:'active'}],window),[]);});
+test('disabled cash mode returns no fake entries',async()=>{let handler;installRankings({app:{get:(_,rate,fn)=>handler=fn},store:{},wrap:f=>f,rate:()=>()=>{},cashEnabled:false});let result;await handler({}, {set(){},json(r){result=r}});assert.deepEqual(result,{enabled:false,rows:[]});});

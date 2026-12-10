@@ -319,6 +319,10 @@ function firestoreStore() {
   const {page,factoryReset,guard,guardData}=require('./admin-storage').adminStorage(db);
   const guarded=fn=>db.runTransaction(async t=>{const [,result]=await Promise.all([guard(t),fn(t)]);return result;});
   return {page,factoryReset,
+    dailyCashBets: async (start,end) => {
+      const snap=await db.collectionGroup('bets').where('settlementReceipt.at','>=',start).where('settlementReceipt.at','<',end).select('playerId','game','betId','status','stakePaise','settlementReceipt').get();
+      return snap.docs.filter(doc=>{const p=doc.ref.path.split('/');const b=doc.data();return p.length===4&&p[0]==='cashWallets'&&p[1]===b.playerId&&p[2]==='bets'&&p[3]===b.game+':'+b.betId;}).map(doc=>doc.data());
+    },
     dueAviator: async ts => (await db.collection('aviatorPending').where('dueAt','<=',ts).limit(200).get()).docs.map(doc=>doc.data()),
     count: async (collection, { field, value }) =>
       (await db.collection(collection).where(field, '==', value).count().get()).data().count,
@@ -729,6 +733,7 @@ function createApp({
 
   const isLocalOrigin = localReset && !secure && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   const cashEnabled = process.env.CASH_WALLET_ENABLED === 'true' && typeof store.dueAviator === 'function';
+  require('./lobby-rankings').installRankings({app,store,wrap,rate,cashEnabled});
   if (cashEnabled) {
     require('./access-pass').cashDepositRoutes({app,store,auth,wrap,rate});
     app.locals.attachCashAviator = cashAviator({app,store,auth,wrap,rate});

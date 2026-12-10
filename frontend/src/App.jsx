@@ -1,3 +1,4 @@
+import {paise,virtualRupees} from './lobbyMoney.js';
 import { ADMIN_ROOT } from './adminNavigation.js';
 import {CashDeposits} from './AdminDesk.jsx';
 import BankWithdrawal from './BankWithdrawal.jsx';
@@ -746,14 +747,14 @@ function Lobby({ player, onLogout, status, refresh }) {
     navigate(route);
   };
 
-  const balance = status?.cashMode ? cash ? '₹'+(cash.cashPaise/100).toLocaleString('en-IN') : 'Syncing…' : Number(coins).toLocaleString('en-IN')+' pts';
+  const balance = status?.cashMode ? cash ? paise(cash.cashPaise) : 'Syncing…' : virtualRupees(coins);
   const available = key => key==='tictactoe' ? true : unlocked && (key==='chicken' ? !status?.cashMode && !!(status?.sharedGameWallet||status?.localMatka) : !!status?.settings?.games?.[key]);
   return (
     <main className="sp-lobby gold-lobby">
       <header className="sp-lobby-head">
         <GoldBrand />
         <button className="sp-balance" onClick={() => go('wallet')}>
-          <small>{status?.cashMode ? 'Balance' : 'Play balance'}</small>{balance}
+          <small>{status?.cashMode ? 'Balance' : 'Virtual balance'}</small>{balance}{!status?.cashMode&&<small className="sp-virtual-caption">No cash value</small>}
         </button>
         <SupportButton onClick={() => navigate('/support')}/>
       </header>
@@ -764,9 +765,9 @@ function Lobby({ player, onLogout, status, refresh }) {
           {page==='home' && <><GameCarousel play={play} showGames={()=>browse()}/><Announcement onSupport={()=>navigate('/support')}/><GameShortcuts games={games} play={play} onPopular={browse}/></>}
           {notice && <p role="status" className="sp-message">{notice}</p>}
           <GameGallery key={page} games={games} play={play} available={available} warm={warmGame} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
-          {page==='home' && <><ReferBanner onClick={()=>go('refer')}/><InstallButton/><ActivityPanels player={player}/></>}
+          {page==='home' && <><ReferBanner onClick={()=>go('refer')}/><InstallButton/><ActivityPanels player={player} cashMode={!!status?.cashMode}/></>}
         </> : page==='profile' ? <GoldProfile player={player} balance={balance} go={go} admin={status?.admin} onAdmin={()=>navigate(ADMIN_ROOT)} onLogout={onLogout} onPassword={()=>navigate('/password')} onSupport={()=>navigate('/support')}/> : page==='refer' ? <><ReferHeading/><PracticePanel key="refer" player={player} status={status} refresh={refresh} section="refer" gameCoins={coins}/></> : status?.cashMode && page==='wallet' ? (
-          <section className="sp-panel sp-wallet-panel"><GoldWalletCard title={walletTab==='withdrawal'?'Withdrawal':walletTab==='coupon'?'Rewards':'Deposit'} balance={cash?'₹'+(cash.cashPaise/100).toFixed(2):'Syncing…'}>{cash&&<div className="sp-wallet-details"><span>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</span><span>Pending ₹{(cash.heldPaise/100).toFixed(2)}</span></div>}</GoldWalletCard>
+          <section className="sp-panel sp-wallet-panel"><GoldWalletCard title={walletTab==='withdrawal'?'Withdrawal':walletTab==='coupon'?'Rewards':'Deposit'} balance={cash?paise(cash.cashPaise):'Syncing…'}>{cash&&<div className="sp-wallet-details"><span>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</span><span>Pending ₹{(cash.heldPaise/100).toFixed(2)}</span></div>}</GoldWalletCard>
             <nav className="sp-actions" aria-label="Wallet sections">{[['deposit','Deposit'],['withdrawal','Withdrawal'],['coupon','Coupon']].map(([k,label])=><button key={k} aria-pressed={walletTab===k} onClick={()=>setWalletTab(k)}>{label}</button>)}</nav>
             {walletTab==='deposit'?<CashDeposits/>:walletTab==='withdrawal'?<BankWithdrawal key={player._id}/>:<CouponPanel refresh={refresh}/>}
           </section>
