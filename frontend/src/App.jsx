@@ -754,7 +754,7 @@ function Lobby({ player, onLogout, status, refresh }) {
       <header className="sp-lobby-head">
         <GoldBrand />
         <button className="sp-balance" aria-label="Open wallet" onClick={() => go('wallet')}>
-          {!status ? 'Syncing…' : status.cashMode ? balance : `${Number(coins ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2})} credits`}
+          {!status ? 'Syncing…' : status.cashMode ? balance : 'Wallet'}
         </button>
         <SupportButton onClick={() => navigate('/support')}/>
       </header>
