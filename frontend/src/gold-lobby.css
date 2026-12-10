@@ -94,3 +94,83 @@
 .gold-top-five{display:grid;gap:10px}.sp-ranking-note{font-size:11px;color:#b9b5ad;margin:0;line-height:1.4}.sp-live-podium{padding-top:28px;gap:6px}.sp-live-podium>div{position:relative;border:1px solid #f0d17d;padding:19px 4px 12px;min-height:120px;background:linear-gradient(150deg,#fff0ad,#d49a3d);border-radius:12px 12px 0 0}.sp-live-podium>div.rank-1{min-height:155px;background:linear-gradient(150deg,#fff8cd,#e8ad45)}.sp-live-podium .rank-2 .sp-rank-crown{color:#ccd8f0}.sp-live-podium .rank-3 .sp-rank-crown{color:#eaa269}.sp-rank-neutral{display:grid;place-items:center;color:#aa7737;background:#fff1c1;flex:none}.sp-live-podium .rank-1 .sp-rank-avatar{width:62px;height:62px}.sp-ranking-amount{display:block;max-width:100%;background:linear-gradient(#fff1b2,#c59138);border-radius:30px;padding:6px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.sp-ranking-row .sp-rank-neutral{width:36px;height:36px}.sp-ranking-row .sp-rank-number{flex:0 0 18px;text-align:center;color:#b8b3ac}.sp-ranking-row b{padding:6px 10px;border-radius:20px;background:linear-gradient(#ffe8a0,#c9963e);color:#56350c;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.sp-ranking-row .sp-rank-neutral svg{color:#aa7737;width:19px}.sp-ranking-row>span:nth-last-child(2){min-width:0}
 @media(max-width:380px){.gold-lobby .gold-brand{font-size:18px}.gold-lobby .sp-lobby-head .sp-balance{max-width:117px}.sp-live-podium .sp-ranking-amount{font-size:10px;padding:4px}}
 @media(prefers-reduced-motion:reduce){.gold-brand .sp-brand-word,.gold-brand .gold-star{animation:none!important}}
+
+/* V5: restore the original left-hand glowing star and full gold rules. */
+.gold-lobby .gold-brand.sp-brand-classic,
+.gold-auth .gold-brand.sp-brand-classic {
+  display:flex; align-items:center; justify-content:flex-start;
+  position:relative; gap:6px; flex:1 1 auto; width:auto; min-width:0;
+  padding:5px 0; font-family:Georgia,serif; font-weight:900;
+  font-size:clamp(18px,5.2vw,32px); line-height:1.15;
+  letter-spacing:-.8px; white-space:nowrap;
+}
+.gold-auth .gold-brand.sp-brand-classic {flex:0 1 auto; width:max-content; min-width:205px;}
+.gold-brand.sp-brand-classic::before,
+.gold-brand.sp-brand-classic::after {
+  left:0; width:min(100%,205px); height:1px;
+  background:linear-gradient(90deg,#ad7831,#fff1b5,#ad7831);
+  box-shadow:none;
+}
+.gold-brand.sp-brand-classic::before {top:0;}
+.gold-brand.sp-brand-classic::after {bottom:0;}
+.gold-brand.sp-brand-classic .gold-star {
+  width:.85em; height:.85em; flex:none; fill:#e6b64c;
+  stroke:#fff0b2; filter:drop-shadow(0 0 4px #e7ac46);
+  animation:gold-spin 8s linear infinite;
+  transform-origin:center;
+}
+.gold-brand.sp-brand-classic .sp-brand-word {
+  background:linear-gradient(110deg,#be862b 20%,#f8d878 41%,#fff5ca 49%,#f5d27a 57%,#be862b 80%);
+  background-size:240% 100%; background-clip:text; -webkit-background-clip:text;
+  color:transparent; -webkit-text-fill-color:transparent; text-shadow:none;
+  animation:gold-sweep 3.8s linear infinite; filter:none;
+}
+.gold-lobby .sp-lobby-head .sp-balance {flex:0 0 auto; min-width:76px; max-width:140px;}
+.gold-lobby .sp-balance small {display:block;}
+@media(max-width:380px){
+  .gold-lobby .gold-brand.sp-brand-classic {font-size:19px;gap:4px;}
+  .gold-lobby .sp-lobby-head .sp-balance {max-width:112px;min-width:65px;}
+}
+@media(max-width:340px){.gold-lobby .gold-brand.sp-brand-classic {font-size:16px;gap:3px;}}
+@media(prefers-reduced-motion:reduce){
+  .gold-brand.sp-brand-classic .gold-star,
+  .gold-brand.sp-brand-classic .sp-brand-word {animation:none!important;}
+}
+
+/* V6: independent ornamental rule and visibly rotating left-hand star. */
+.gold-lobby .gold-brand.sp-brand-v6,
+.gold-auth .gold-brand.sp-brand-v6 {
+  display:inline-flex; align-items:center; justify-content:center;
+  flex:0 0 auto; width:max-content; max-width:100%; min-width:0;
+  margin-right:auto; position:relative; gap:5px;
+  padding:11px 0 6px; font-size:clamp(18px,5.4vw,32px);
+  line-height:1; letter-spacing:-.8px;
+}
+.gold-auth .gold-brand.sp-brand-v6 {margin-right:0;}
+.gold-brand.sp-brand-v6::before {content:none;}
+.gold-brand.sp-brand-v6::after {
+  content:""; position:absolute; left:0; bottom:0; width:100%; height:1px;
+  background:linear-gradient(90deg,#c49131,#ffe48d,#c49131);
+}
+.gold-brand.sp-brand-v6 .sp-v6-ornament {
+  display:block; position:absolute; left:0; top:0; width:100%; height:10px;
+  color:#e9b94e; overflow:visible; pointer-events:none;
+}
+.gold-brand.sp-brand-v6 .sp-v6-star {
+  width:1em; height:1em; display:inline-grid; place-items:center; flex:0 0 1em;
+  filter:drop-shadow(0 0 4px #ffcf61) drop-shadow(0 0 7px #f9bb4c88);
+  transform-origin:50% 50%; animation:sp-v6-star-turn 2.8s linear infinite;
+}
+.gold-brand.sp-brand-v6 .sp-v6-star svg {display:block;width:100%;height:100%;}
+@keyframes sp-v6-star-turn {from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.gold-brand.sp-brand-v6 .sp-brand-word {
+  background-image:linear-gradient(105deg,#bd852a 12%,#f7cc65 35%,#fffbe6 49%,#f9d47a 59%,#ba8025 85%);
+  background-size:250% 100%; color:#f5ce70; -webkit-text-fill-color:transparent;
+  -webkit-background-clip:text; background-clip:text; text-shadow:none;
+  animation:sp-v6-word-shine 3s linear infinite;
+}
+@keyframes sp-v6-word-shine {from{background-position:100% 0}to{background-position:-100% 0}}
+@media(max-width:380px){.gold-lobby .gold-brand.sp-brand-v6{font-size:18px;gap:4px}.gold-lobby .sp-lobby-head{gap:5px;padding-inline:8px;}}
+@media(max-width:340px){.gold-lobby .gold-brand.sp-brand-v6{font-size:16px;gap:3px}.gold-lobby .sp-lobby-head{gap:4px;padding-inline:6px;}}
+.gold-lobby.sp-guest .gold-brand.sp-brand-v6 {font-size:clamp(14px,4.4vw,32px);}
+@media(prefers-reduced-motion:reduce){.gold-brand.sp-brand-v6 .sp-v6-star,.gold-brand.sp-brand-v6 .sp-brand-word{animation:none!important;}}

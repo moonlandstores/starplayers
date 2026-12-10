@@ -3,7 +3,17 @@ import { Headphones, Volume2, Download, Gift, Trophy, UserRound, Wallet, ArrowDo
 import {api} from './practice.js';
 import {paise,virtualRupees} from './lobbyMoney.js';
 export const gameName=(name,key)=>key==='snake'?'Saanp Seedhi':name;
-export function GoldBrand(){return <strong className="sp-brand gold-brand"><span className="sp-brand-word">StarPlayers</span><i className="sp-brand-ornament" aria-hidden="true"><Star className="gold-star" size={17}/></i></strong>}
+export function GoldBrand(){return <strong className="sp-brand gold-brand sp-brand-classic sp-brand-v6">
+  <svg className="sp-v6-ornament" viewBox="0 0 220 14" preserveAspectRatio="none" fill="none" aria-hidden="true">
+    <g stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M0 7H91 M129 7H220 M110 2l5 5-5 5-5-5z M110 5l2 2-2 2-2-2z"/>
+      <path d="M105 7c-5-8-12-4-9 0 2 4 6 2 7 0-3-3-7 1-10 0m22 0c5-8 12-4 9 0-2 4-6 2-7 0 3-3 7 1 10 0M100 3l-2-1m2 9-2 1m22-9 2-1m-2 9 2 1"/>
+      <circle cx="93" cy="7" r="1.2" fill="currentColor"/><circle cx="127" cy="7" r="1.2" fill="currentColor"/>
+    </g>
+  </svg>
+  <i className="sp-v6-star" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.2l2.9 6 6.6 1-4.8 4.7 1.1 6.6-5.8-3.1-5.8 3.1 1.1-6.6-4.8-4.7 6.6-1z" fill="#f4c45c" stroke="#fff3b6" strokeWidth="1.8" strokeLinejoin="round"/></svg></i>
+  <span className="sp-brand-word">StarPlayers</span>
+</strong>}
 export function SupportButton({onClick}){return <button className="gold-support" onClick={onClick} aria-label="Live support"><Headphones size={19}/></button>}
 let deferredInstall=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;window.dispatchEvent(new Event('sp-install-ready'));});
