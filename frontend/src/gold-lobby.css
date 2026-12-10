@@ -174,3 +174,9 @@
 @media(max-width:340px){.gold-lobby .gold-brand.sp-brand-v6{font-size:16px;gap:3px}.gold-lobby .sp-lobby-head{gap:4px;padding-inline:6px;}}
 .gold-lobby.sp-guest .gold-brand.sp-brand-v6 {font-size:clamp(14px,4.4vw,32px);}
 @media(prefers-reduced-motion:reduce){.gold-brand.sp-brand-v6 .sp-v6-star,.gold-brand.sp-brand-v6 .sp-brand-word{animation:none!important;}}
+
+/* V7 — compact recent activity; no repeated transaction subtitle. */
+.gold-lobby .gold-activity .sp-activity-mode{margin:-5px 0 0;color:#c8b98e;font-size:12px;line-height:1.4;}
+.gold-lobby .gold-activity-list .gold-activity-row{min-height:56px;padding:12px 14px;border:1px solid #544735;background:#333230;border-radius:10px;box-sizing:border-box;}
+.gold-lobby .gold-activity-list .gold-activity-row span{font-weight:600;color:#f3f0e9;}
+.gold-lobby .gold-activity-list .gold-activity-row b{font-variant-numeric:tabular-nums;white-space:nowrap;color:#f5d38d;}

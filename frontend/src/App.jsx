@@ -754,7 +754,7 @@ function Lobby({ player, onLogout, status, refresh }) {
       <header className="sp-lobby-head">
         <GoldBrand />
         <button className="sp-balance" onClick={() => go('wallet')}>
-          <small>{status?.cashMode === false ? 'Game credits' : 'Balance'}</small>
+          <small>{!status ? 'Balance' : status.cashMode ? 'Balance' : 'Practice'}</small>
           {!status ? 'Syncing…' : status.cashMode ? balance : Number(coins ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2})}
         </button>
         <SupportButton onClick={() => navigate('/support')}/>
