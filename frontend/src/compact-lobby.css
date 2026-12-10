@@ -1,4 +1,4 @@
-/* V15: retain V13 category geometry; V14 notice ticker; artwork pop-out only. */
+/* V16: V13 category geometry, V15 notice ticker, static artwork and contained hover shine. */
 .gold-lobby .gold-announcement.sp-compact-notice {
   display:flex; align-items:center; gap:7px; min-width:0;
   min-height:34px; padding:2px 0; box-sizing:border-box;
@@ -28,22 +28,67 @@
 .gold-lobby .sp-compact-notice:hover .sp-notice-track,
 .gold-lobby .sp-compact-notice:focus-within .sp-notice-track {animation-play-state:paused;}
 
-/* Keep all V13 sizes, spacing, image dimensions and card backgrounds. */
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut {position:relative; overflow:visible;}
+/* Reference-inspired compact, bold sans-serif. Keep the gold serif logo. */
+.sp-lobby.gold-lobby {
+  font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.sp-lobby.gold-lobby :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut strong,
+.gold-lobby .gold-category-tabs button,
+.gold-lobby .gold-section-title,
+.gold-lobby .gold-portrait > span {
+  font-weight: 800;
+  letter-spacing: .05px;
+}
+.gold-lobby .gold-shortcut small {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+/* Keep the existing V13 layout. No lift, zoom or image transform on hover. */
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut {
+  position: relative;
+  overflow: visible;
+  isolation: isolate;
+}
 .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) img {
-  transform-origin:50% 100%;
-  transition:transform .34s cubic-bezier(.2,.75,.25,1);
+  transform: none;
+  transition: none;
+  animation: none;
+}
+/* Only the light moves. The overlay is clipped to the card's rounded shape,
+   without clipping artwork that already extends beyond the card in V13. */
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(125deg, transparent 34%, rgba(255,255,255,.32) 48%, rgba(255,244,198,.13) 58%, transparent 70%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  background-repeat: no-repeat;
+  opacity: 0;
+  z-index: 1;
+}
+@keyframes sp-card-shine {
+  0% {background-position: 100% 0; opacity: 0;}
+  15% {opacity: .9;}
+  82% {opacity: .9;}
+  100% {background-position: 0 0; opacity: 0;}
 }
 @media (hover:hover) and (pointer:fine) {
-  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:hover {z-index:2;}
-  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n):hover img {
-    transform:translateY(-9px) scale(1.035);
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:hover::after {
+    animation: sp-card-shine .7s ease-out both;
   }
 }
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:focus-visible img {transform:translateY(-9px) scale(1.035);}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:focus-visible::after {
+  animation: sp-card-shine .7s ease-out both;
+}
 @media(prefers-reduced-motion:reduce) {
   .gold-lobby .sp-compact-notice .sp-notice-track {animation:none; will-change:auto;}
   .gold-lobby .sp-compact-notice .sp-notice-line:first-child {display:none;}
-  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut:nth-child(n) img {transition:none; transform:none!important;}
+  .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut::after {animation:none!important; opacity:0;}
 }
 .gold-lobby .sp-notice-sr {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;}
