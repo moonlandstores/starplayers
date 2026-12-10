@@ -753,9 +753,8 @@ function Lobby({ player, onLogout, status, refresh }) {
     <main className="sp-lobby gold-lobby">
       <header className="sp-lobby-head">
         <GoldBrand />
-        <button className="sp-balance" onClick={() => go('wallet')}>
-          <small>{!status ? 'Balance' : status.cashMode ? 'Balance' : 'Practice'}</small>
-          {!status ? 'Syncing…' : status.cashMode ? balance : Number(coins ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2})}
+        <button className="sp-balance" aria-label="Open wallet" onClick={() => go('wallet')}>
+          {!status ? 'Syncing…' : status.cashMode ? balance : `${Number(coins ?? 0).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2})} credits`}
         </button>
         <SupportButton onClick={() => navigate('/support')}/>
       </header>
