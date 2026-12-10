@@ -4,7 +4,7 @@ import BankWithdrawal from './BankWithdrawal.jsx';
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import './App.css';
-import { GoldBrand, SupportButton, Announcement, GameShortcuts, GameGallery, ReferBanner, ActivityPanels, GoldProfile, ReferHeading, InstallButton } from './GoldLobby.jsx';
+import { GoldBrand, GoldWalletCard, SupportButton, Announcement, GameShortcuts, GameGallery, ReferBanner, ActivityPanels, GoldProfile, ReferHeading, InstallButton } from './GoldLobby.jsx';
 import { CouponPanel } from './rewards/Rewards.jsx';
 import './gold-lobby.css';
 import './games/patang/tile.css';
@@ -586,7 +586,7 @@ function LobbyNav({ page, go }) {
     <nav className="sp-lobby-nav" aria-label="Main navigation">
       {navItems.map(([p, label]) => (
         <button key={p} className={p === 'coupon' ? 'gold-reward-nav' : undefined} aria-current={page === p ? 'page' : undefined} onClick={() => go(p)}>
-          {p === 'coupon' ? <span className="gold-wheel"><NavIcon name="refer" /></span> : <NavIcon name={p} />}
+          {p === 'coupon' ? <span className="gold-wheel" aria-hidden="true"><span>GO</span></span> : <NavIcon name={p} />}
           {label}
         </button>
       ))}
@@ -766,8 +766,7 @@ function Lobby({ player, onLogout, status, refresh }) {
           <GameGallery key={page} games={games} play={play} available={available} warm={warmGame} category={category} onCategory={setCategory} onBack={page==='games'?()=>go('home'):undefined}/>
           {page==='home' && <><ReferBanner onClick={()=>go('refer')}/><InstallButton/><ActivityPanels player={player}/></>}
         </> : page==='profile' ? <GoldProfile player={player} balance={balance} go={go} admin={status?.admin} onAdmin={()=>navigate(ADMIN_ROOT)} onLogout={onLogout} onPassword={()=>navigate('/password')} onSupport={()=>navigate('/support')}/> : page==='refer' ? <><ReferHeading/><PracticePanel key="refer" player={player} status={status} refresh={refresh} section="refer" gameCoins={coins}/></> : status?.cashMode && page==='wallet' ? (
-          <section className="sp-panel"><h2>Wallet</h2>
-            {cash ? <><p>Available ₹{(cash.cashPaise/100).toFixed(2)}</p><p>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</p><p>Withdrawal pending ₹{(cash.heldPaise/100).toFixed(2)}</p></> : <p>Syncing wallet…</p>}
+          <section className="sp-panel sp-wallet-panel"><GoldWalletCard title={walletTab==='withdrawal'?'Withdrawal':walletTab==='coupon'?'Rewards':'Deposit'} balance={cash?'₹'+(cash.cashPaise/100).toFixed(2):'Syncing…'}>{cash&&<div className="sp-wallet-details"><span>Referral bonus ₹{(cash.bonusPaise/100).toFixed(2)}</span><span>Pending ₹{(cash.heldPaise/100).toFixed(2)}</span></div>}</GoldWalletCard>
             <nav className="sp-actions" aria-label="Wallet sections">{[['deposit','Deposit'],['withdrawal','Withdrawal'],['coupon','Coupon']].map(([k,label])=><button key={k} aria-pressed={walletTab===k} onClick={()=>setWalletTab(k)}>{label}</button>)}</nav>
             {walletTab==='deposit'?<CashDeposits/>:walletTab==='withdrawal'?<BankWithdrawal key={player._id}/>:<CouponPanel refresh={refresh}/>}
           </section>
