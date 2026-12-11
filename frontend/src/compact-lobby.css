@@ -1,4 +1,4 @@
-/* V16: V13 category geometry, V15 notice ticker, static artwork and contained hover shine. */
+/* V17: V13 category geometry, V15 notice ticker, static artwork and contained hover shine. */
 .gold-lobby .gold-announcement.sp-compact-notice {
   display:flex; align-items:center; gap:7px; min-width:0;
   min-height:34px; padding:2px 0; box-sizing:border-box;
@@ -13,7 +13,7 @@
 }
 .gold-lobby .sp-compact-notice .sp-notice-line {
   display:flex; align-items:center; flex:0 0 100%; min-width:0;
-  font-size:clamp(11px,2.9vw,14px); line-height:1.2; font-weight:600;
+  font-size:clamp(11px,2.9vw,14px); line-height:1.2; font-weight:700;
   color:#e9e1d3; overflow:hidden; overflow-wrap:anywhere;
 }
 .gold-lobby .sp-compact-notice > button {
@@ -28,9 +28,10 @@
 .gold-lobby .sp-compact-notice:hover .sp-notice-track,
 .gold-lobby .sp-compact-notice:focus-within .sp-notice-track {animation-play-state:paused;}
 
-/* Reference-inspired compact, bold sans-serif. Keep the gold serif logo. */
+/* V17: DIN-inspired typography. Existing geometry, logo and motion stay unchanged. */
 .sp-lobby.gold-lobby {
-  font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Barlow Semi Condensed", "DIN Alternate", Bahnschrift, "Arial Narrow", Arial, sans-serif;
+  font-weight: 500;
 }
 .sp-lobby.gold-lobby :is(button, input, select, textarea) {
   font-family: inherit;
@@ -39,8 +40,9 @@
 .gold-lobby .gold-category-tabs button,
 .gold-lobby .gold-section-title,
 .gold-lobby .gold-portrait > span {
+  font-family: inherit;
   font-weight: 800;
-  letter-spacing: .05px;
+  letter-spacing: .12px;
 }
 .gold-lobby .gold-shortcut small {
   font-weight: 500;
@@ -92,3 +94,13 @@
   .gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut::after {animation:none!important; opacity:0;}
 }
 .gold-lobby .sp-notice-sr {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;}
+
+/* Match the reference hierarchy without resizing cards or changing animation. */
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut strong,
+.gold-lobby .gold-section-title,
+.gold-lobby .gold-portrait > span { font-weight: 800; }
+.gold-lobby .sp-lobby-nav button,
+.gold-lobby .sp-compact-notice > button,
+.gold-lobby .gold-install { font-family: inherit; font-weight: 700; }
+.gold-lobby .gold-brand,
+.gold-lobby .gold-brand .sp-brand-word { font-family: Georgia, serif; }
