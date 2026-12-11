@@ -104,3 +104,67 @@
 .gold-lobby .gold-install { font-family: inherit; font-weight: 700; }
 .gold-lobby .gold-brand,
 .gold-lobby .gold-brand .sp-brand-word { font-family: Georgia, serif; }
+
+/* V20: legible names on dark rows and gold profile/podium cards. */
+.gold-lobby .gold-activity-list .gold-activity-row > span,
+.gold-lobby .gold-top-five .sp-ranking-row > span:not(.sp-rank-number):not(.sp-rank-avatar) {
+  color: #fff8eb !important;
+  font-weight: 700;
+  text-shadow: none;
+  opacity: 1;
+}
+.gold-lobby .gold-top-five .sp-live-podium .sp-live-rank > b,
+.gold-lobby .gold-profile .gold-profile-top h2 {
+  color: #39260d !important;
+  -webkit-text-fill-color: #39260d !important;
+  font-weight: 800;
+  text-shadow: none;
+  background: none;
+  opacity: 1;
+}
+
+
+/* V21: yellow patterned shortcut-card backgrounds like the reference samples. */
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut {
+  background: linear-gradient(180deg, #f3dc8f 0%, #e1b552 100%) !important;
+  border: 1px solid rgba(255, 234, 168, 0.58) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.42),
+    inset 0 -2px 0 rgba(196,134,26,0.26),
+    0 4px 12px rgba(0,0,0,0.14) !important;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    linear-gradient(148deg,
+      rgba(255,255,255,0.32) 0%,
+      rgba(255,255,255,0.32) 13%,
+      rgba(255,255,255,0.00) 13%,
+      rgba(255,255,255,0.00) 40%,
+      rgba(255,255,255,0.10) 40%,
+      rgba(255,255,255,0.10) 59%,
+      rgba(255,255,255,0.00) 59%,
+      rgba(255,255,255,0.00) 77%,
+      rgba(255,255,255,0.13) 77%,
+      rgba(255,255,255,0.13) 90%,
+      rgba(255,255,255,0.00) 90%,
+      rgba(255,255,255,0.00) 100%),
+    linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.00) 55%, rgba(163,107,11,0.10) 100%);
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut > * {
+  position: relative;
+  z-index: 2;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut strong {
+  color: #2b1b08 !important;
+  text-shadow: none;
+}
+.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut small {
+  color: rgba(61, 38, 12, 0.78) !important;
+  text-shadow: none;
+}
