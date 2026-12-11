@@ -124,47 +124,36 @@
 }
 
 
-/* V21: yellow patterned shortcut-card backgrounds like the reference samples. */
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut {
-  background: linear-gradient(180deg, #f3dc8f 0%, #e1b552 100%) !important;
-  border: 1px solid rgba(255, 234, 168, 0.58) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.42),
-    inset 0 -2px 0 rgba(196,134,26,0.26),
-    0 4px 12px rgba(0,0,0,0.14) !important;
+/* V23: five independent square textures + ONE shared wide texture. */
+.gold-lobby .gold-shortcuts.gold-category-grid {
+  position: relative;
+  isolation: isolate;
 }
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut::before {
+/* The first three and last two cards each receive their own square asset. */
+.gold-lobby .gold-shortcuts.gold-category-grid > .gold-shortcut:nth-child(n) {
+  background: transparent url('/images/gold/category-bg-square.png') center / 100% 100% no-repeat !important;
+  box-shadow: none;
+  z-index: 1;
+}
+/* Draw the wide image once on the grid, never on an individual middle card. */
+.gold-lobby .gold-shortcuts.gold-category-grid::before {
   content: "";
   position: absolute;
+  grid-area: 2 / 1 / 3 / -1;
   inset: 0;
-  border-radius: inherit;
+  border-radius: 12px;
+  background: transparent url('/images/gold/category-bg-wide.png') center / 100% 100% no-repeat;
   pointer-events: none;
   z-index: 0;
-  background:
-    linear-gradient(148deg,
-      rgba(255,255,255,0.32) 0%,
-      rgba(255,255,255,0.32) 13%,
-      rgba(255,255,255,0.00) 13%,
-      rgba(255,255,255,0.00) 40%,
-      rgba(255,255,255,0.10) 40%,
-      rgba(255,255,255,0.10) 59%,
-      rgba(255,255,255,0.00) 59%,
-      rgba(255,255,255,0.00) 77%,
-      rgba(255,255,255,0.13) 77%,
-      rgba(255,255,255,0.13) 90%,
-      rgba(255,255,255,0.00) 90%,
-      rgba(255,255,255,0.00) 100%),
-    linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.00) 55%, rgba(163,107,11,0.10) 100%);
 }
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut > * {
-  position: relative;
-  z-index: 2;
+.gold-lobby .gold-shortcuts.gold-category-grid > .gold-shortcut:nth-child(n+4):nth-child(-n+6) {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0;
 }
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut strong {
-  color: #2b1b08 !important;
-  text-shadow: none;
-}
-.gold-lobby .gold-shortcuts.gold-category-grid .gold-shortcut small {
-  color: rgba(61, 38, 12, 0.78) !important;
-  text-shadow: none;
+.gold-lobby .gold-shortcuts.gold-category-grid > .gold-shortcut:nth-child(4) {border-radius:12px 0 0 12px;}
+.gold-lobby .gold-shortcuts.gold-category-grid > .gold-shortcut:nth-child(6) {border-radius:0 12px 12px 0;}
+/* Desktop keeps the existing 8-column layout; the wide image spans columns 4–6. */
+@media (min-width: 760px) {
+  .gold-lobby .gold-shortcuts.gold-category-grid::before {grid-area: 1 / 4 / 2 / 7;}
 }
